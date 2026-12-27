@@ -1,6 +1,7 @@
 // Cinematic thriller layer — room-themed copy, not floor numbers.
 
 import { CARDS, FLOORS, MATCH_SECONDS, Result } from "./game";
+import { missionHudLine } from "./mission";
 import { FLOOR5_INDEX, HELIX_ARTIFACT_KIND } from "./floor5Mystery";
 import type { RoomSkin } from "./themes";
 import { helixRoomName } from "./themes";
@@ -70,38 +71,25 @@ function powerRoom(rooms?: RoomSkin[]): string {
   return rooms?.[FLOORS - 1]?.name ?? "the rooftop relay";
 }
 
-export function hudObjective(state: ThrillerState, rooms?: RoomSkin[]): string {
-  const phase = storyPhase(state);
-  const cardsLeft = CARDS - state.cards.length;
-  const helix = helixRoomName(rooms);
-  switch (phase) {
-    case "quiet":
-      return `Something is wrong in ${helix}. Stay together.`;
-    case "rumour":
-      return `Whispers from ${helix}. Clear themed rooms and grab every access token`;
-    case "dread":
-      return `${helix} feels off. Find what Helix left behind`;
-    case "breach":
-      return `You're in ${helix}. Find the encrypted drive — Priya is counting on you`;
-    case "search":
-      return "Search the sealed wing. The drive unlocks the main power";
-    case "found":
-      return cardsLeft > 0
-        ? `Drive secured. ${cardsLeft} more ${cardsLeft === 1 ? "room" : "rooms"} to clear`
-        : `Drive secured. Reach ${powerRoom(rooms)} and flip the power`;
-    case "restore":
-      return `Restore power in ${powerRoom(rooms)} — then get Priya to the lift`;
-    case "surge":
-      return "Power is live. Lift to the lobby — leave together";
-    case "escape":
-      return "Door's ready. Everyone out — now";
-    case "won":
-      return "You made it";
-    case "lost":
-      return state.result === "time" ? "Time ran out" : "The building kept them";
-    default:
-      return "Survive ten minutes";
+export function hudObjective(state: ThrillerState, rooms?: RoomSkin[], visitedCourtyard?: boolean): string {
+  if (state.phase === "play") {
+    return missionHudLine(
+      {
+        phase: state.phase,
+        result: state.result,
+        timer: state.timer,
+        cards: state.cards,
+        power: state.power,
+        hasFloor5Artifact: state.hasFloor5Artifact,
+      },
+      rooms,
+      visitedCourtyard,
+    );
   }
+  const phase = storyPhase(state);
+  if (phase === "won") return "You made it";
+  if (phase === "lost") return state.result === "time" ? "Time ran out" : "The building kept them";
+  return `Something is wrong in ${helixRoomName(rooms)}. Stay together.`;
 }
 
 export function hudWhisper(state: ThrillerState, rooms?: RoomSkin[]): string | null {
@@ -150,9 +138,9 @@ export function resultsCopy(state: ThrillerState, rooms?: RoomSkin[]): ResultsCo
 export function lobbyBriefing(rooms?: RoomSkin[]): readonly string[] {
   const helix = helixRoomName(rooms);
   return [
-    `Something is waiting in ${helix}. HQ sealed it months ago.`,
-    "Every run randomises horror-themed rooms upstairs. Grab each room's access token, find the encrypted drive in the sealed wing, restore power at the top, ride the lift down, and escape as a squad.",
-    "Radio contact: one colleague is still trapped inside. You have ten minutes. Difficulty is always brutal — no easy mode.",
+    `Helix wing (${helix}) — drive zaroori hai.`,
+    "Har run rooms shuffle hote hain. Neeche 5-step card dekho.",
+    "Das minute. Squad saath. Headphones on.",
   ];
 }
 

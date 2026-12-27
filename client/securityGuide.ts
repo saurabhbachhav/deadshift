@@ -10,11 +10,18 @@ export class SecurityGuide {
   private lastKey = "";
   private lastAt = 0;
   private progressStamp = "";
+  /** Set from HUD when player visits courtyard — optional mission step 1. */
+  visitedCourtyard = false;
 
   reset() {
     this.lastKey = "";
     this.lastAt = 0;
     this.progressStamp = "";
+    this.visitedCourtyard = false;
+  }
+
+  setVisitedCourtyard(v: boolean) {
+    this.visitedCourtyard = v;
   }
 
   tick(
@@ -37,8 +44,21 @@ export class SecurityGuide {
     const nearLift = me.f >= 0 && Math.hypot(me.x - toWorld(liftCell[0]), me.z - toWorld(liftCell[1])) < 4;
     const stairCells = [STATIONS.up.cell, STATIONS.down.cell];
     const nearStairs = me.f >= 0 && stairCells.some(([cx, cz]) => Math.hypot(me.x - toWorld(cx), me.z - toWorld(cz)) < 3.5);
+    const nearStreet =
+      me.f === 0 &&
+      Math.hypot(me.x - toWorld(STATIONS.street.cell[0]), me.z - toWorld(STATIONS.street.cell[1])) < 3.2;
+    const nearExit =
+      me.f === 0 &&
+      Math.hypot(me.x - toWorld(STATIONS.exit.cell[0]), me.z - toWorld(STATIONS.exit.cell[1])) < 3.2;
 
-    const line = securityGuideLine(snap, me, { nearLift, nearStairs, stale });
+    const line = securityGuideLine(snap, me, {
+      nearLift,
+      nearStairs,
+      nearStreet,
+      nearExit,
+      stale,
+      visitedCourtyard: this.visitedCourtyard,
+    });
     if (!line) return;
     const key = `${line.speaker}:${line.text}`;
     if (key === this.lastKey && performance.now() - this.lastAt < 8000 && !stale) return;

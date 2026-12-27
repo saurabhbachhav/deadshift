@@ -3,17 +3,27 @@
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { hindiVoiceStatus } from "./guideVoice";
 import {
-  BLEED_SECONDS, CARDS, COMPANIES, FLOORS, MATCH_SECONDS, MAX_HP, MAX_PLAYERS, PlayerSnap, Result, Snapshot, STREET_F, WEAPONS,
-  ZombieKind, squadAtExit,
+  BLEED_SECONDS, CARDS, COMPANIES, FLOORS, MATCH_SECONDS, MAX_HP, MAX_PLAYERS, PlayerSnap, Result, Snapshot, STREET_F, STATIONS, WEAPONS,
+  ZombieKind, squadAtExit, toWorld,
 } from "../shared/game";
+import {
+  LOBBY_MISSION_INTRO,
+  MATCH_START_OVERLAY,
+  MISSION_STEPS,
+  matchElapsedFromSnap,
+  matchOverlayVisible,
+  missionHudLine,
+  missionStepState,
+  resultsMissionHi,
+} from "../shared/mission";
 import { MONDAY_MORNING, TWISTS } from "../shared/daily";
 import { ROLES } from "../shared/roles";
-import { lobbyBriefing, ThrillerState, canRestorePower, hudObjective, hudWhisper, resultsCopy } from "../shared/thriller";
+import { lobbyBriefing, ThrillerState, canRestorePower, hudWhisper, resultsCopy } from "../shared/thriller";
 import type { RoomSkin } from "../shared/themes";
 import { ZOMBIE_NAMES } from "../shared/zombieLines";
 import { BGM_LABELS, TIME_LABELS, type BgmTrack, type TimeOfDay } from "../shared/settings";
 import type { Kill } from "./App";
-import { Hud, PLAYER_COLORS } from "./engine";
+import { Hud, PLAYER_COLORS } from "./hudTypes";
 import { play } from "./sound";
 
 /** Quiet UI ticks — uses existing synthesized SFX, no new assets. */
@@ -41,7 +51,7 @@ const COURTYARD: RoomSkin = {
 };
 const zone = (snap: Snapshot, f: number): RoomSkin => {
   if (f === STREET_F) return COURTYARD;
-  const skin = snap.rooms[f];
+  const skin = snap.rooms?.[f];
   const co = COMPANIES[f];
   if (skin) return skin;
   if (co) return { name: co.name, tagline: co.line, accent: co.accent };
@@ -207,8 +217,25 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
               <span><strong>{twist.title}</strong> — {twist.description}</span>
             </p>
           </article>
+          <article className="lobby-card lobby-card--mission lobby-card--wide">
+            <h2>{LOBBY_MISSION_INTRO.headingHi}</h2>
+            <p className="mission-intro-en">{LOBBY_MISSION_INTRO.headingEn} — {LOBBY_MISSION_INTRO.subHi}</p>
+            <ol className="mission-lobby-steps">
+              {MISSION_STEPS.map((s) => (
+                <li key={s.step}>
+                  <span className="mission-step-num" aria-hidden="true">{s.icon}</span>
+                  <div>
+                    <strong>{s.step}. {s.titleHi}</strong>
+                    <span className="mission-step-en">{s.titleEn}</span>
+                    <p>{s.detailHi}</p>
+                    <p className="mission-step-en">{s.detailEn}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </article>
           <article className="lobby-card lobby-card--job">
-            <h2>The job</h2>
+            <h2>Quick note</h2>
             <ul className="job checklist">
               {lobbyBriefing(snap.rooms).map((line) => <li key={line}><span className="check-icon" aria-hidden="true">☐</span>{line}</li>)}
             </ul>
@@ -273,8 +300,8 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
 
 // ---- In game ----
 
-function objective(snap: Snapshot) {
-  return hudObjective(thrillerOf(snap), snap.rooms);
+function objective(snap: Snapshot, visitedCourtyard: boolean) {
+  return missionHudLine(snap, snap.rooms, visitedCourtyard);
 }
 
 /** The line shown next to E, or why nothing will happen yet. */
@@ -306,13 +333,44 @@ function prompt(snap: Snapshot, me: PlayerSnap, use: NonNullable<Hud["use"]>): {
       }
       return { key: true, text: "Hold E at the fuse box" };
     case "exit":
-      if (!snap.power) return { key: false, text: "Sealed until the power is back" };
-      return squadAtExit(snap.players) ? { key: true, text: "Get out" } : { key: false, text: "Wait here for the rest of your squad" };
+      if (!snap.power) return { key: false, text: "Exit band — pehle power on karo (step 4)" };
+      return squadAtExit(snap.players)
+        ? { key: true, text: "E — Building exit (squad ready — niklo!)" }
+        : { key: false, text: "Exit — poori squad lobby door pe bulao" };
     case "street":
-      return { key: true, text: "Step outside — courtyard & street loot" };
+      return { key: true, text: "E — Bahar courtyard (optional loot)" };
     case "enter":
-      return { key: true, text: "Re-enter the building lobby" };
+      return { key: true, text: "E — Building ke andar (lobby)" };
   }
+}
+
+function nearLobbyDoors(me: { x: number; z: number }) {
+  const ds = Math.hypot(me.x - toWorld(STATIONS.street.cell[0]), me.z - toWorld(STATIONS.street.cell[1]));
+  const de = Math.hypot(me.x - toWorld(STATIONS.exit.cell[0]), me.z - toWorld(STATIONS.exit.cell[1]));
+  return { street: ds < 3.4, exit: de < 3.4 };
+}
+
+export function MatchStartOverlay({ snap, dismissed, onDismiss }: {
+  snap: Snapshot; dismissed: boolean; onDismiss: () => void;
+}) {
+  const elapsed = matchElapsedFromSnap(snap);
+  if (!matchOverlayVisible(elapsed, dismissed)) return null;
+  return (
+    <div className="mission-overlay" role="dialog" aria-labelledby="mission-overlay-title">
+      <div className="mission-overlay-panel">
+        <h2 id="mission-overlay-title">{MATCH_START_OVERLAY.titleHi}</h2>
+        <p className="mission-overlay-en">{MATCH_START_OVERLAY.titleEn}</p>
+        <ul className="mission-overlay-list">
+          {MATCH_START_OVERLAY.bulletsHi.map((b) => (
+            <li key={b}>{b}</li>
+          ))}
+        </ul>
+        <button type="button" className="btn cta wide" onClick={() => { uiConfirm(); onDismiss(); }}>
+          {MATCH_START_OVERLAY.dismissHi}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
@@ -324,10 +382,18 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
   const gun = WEAPONS[me.weapon];
   const low = me.status === "up" && me.hp <= 35;
   const tip = hud.use && me.status === "up" ? prompt(snap, me, hud.use) : null;
-  const pulseTip = tip?.key ? tip.text : objective(snap);
+  const [visitedCourtyard, setVisitedCourtyard] = useState(false);
+  const [checklistOpen, setChecklistOpen] = useState(false);
+  useEffect(() => {
+    if (me.f === STREET_F) setVisitedCourtyard(true);
+  }, [me.f]);
+  const mission = missionStepState(snap, { visitedCourtyard });
+  const activeStep = MISSION_STEPS[mission.current - 1];
+  const pulseTip = tip?.key ? tip.text : objective(snap, visitedCourtyard);
   const nextFloor = nextTokenFloor(snap);
   const [focusRoom, setFocusRoom] = useState<number | null>(null);
   const elapsed = MATCH_SECONDS - snap.timer;
+  const doors = me.f === 0 ? nearLobbyDoors(me) : { street: false, exit: false };
   return (
     <div className={`hud${snap.timeOfDay === "night" ? " night" : " day"}`}>
       {snap.timeOfDay === "night" && <div className="haunt-vignette" aria-hidden="true" />}
@@ -376,10 +442,33 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
       )}
       <div className="task">
         <strong className={snap.timer <= 60 ? "late" : ""}>{clock(snap.timer)}</strong>
+        <button
+          type="button"
+          className={`current-step mission-current${checklistOpen ? " open" : ""}`}
+          onClick={() => { uiTap(); setChecklistOpen((o) => !o); }}
+          title="Mission checklist — click to expand"
+        >
+          <span className="step-badge" aria-hidden="true">{activeStep.icon}</span>
+          <span className="step-label">
+            <small>CURRENT STEP {mission.current}/{MISSION_STEPS.length}</small>
+            <strong className="pulse-step">{activeStep.titleHi}</strong>
+            <span className="step-en">{activeStep.titleEn}</span>
+          </span>
+        </button>
         <p className={`objective-line${tip?.key ? " pulse-next" : ""}`} title={pulseTip}>
           <span className="objective-icon" aria-hidden="true">◎</span>
-          {objective(snap)}
+          {objective(snap, visitedCourtyard)}
         </p>
+        {checklistOpen && (
+          <ol className="mission-steps-hud" aria-label="Mission steps">
+            {MISSION_STEPS.map((s, i) => (
+              <li key={s.step} className={mission.statuses[i]}>
+                <span aria-hidden="true">{mission.statuses[i] === "done" ? "✓" : s.icon}</span>
+                <span>{s.titleHi}</span>
+              </li>
+            ))}
+          </ol>
+        )}
         <ol aria-label="Rooms to clear" className="room-tokens checklist-hud">
           {Array.from({ length: FLOORS }, (_, f) => f > 0 && (
             <li key={zone(snap, f).name}
@@ -426,8 +515,20 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
       {tip && (
         <div className="prompt">
           <p>{tip.key && <kbd>E</kbd>} {tip.text}</p>
+          {me.f === 0 && doors.street && doors.exit && hud.use?.kind === "station" && (
+            <p className="door-hint">
+              {doors.street && <span><kbd>E</kbd> Bahar courtyard (loot)</span>}
+              {doors.exit && (
+                <span>
+                  <kbd>E</kbd> Exit {snap.power ? (squadAtExit(snap.players) ? "— niklo!" : "— squad bulao") : "— power chahiye"}
+                </span>
+              )}
+            </p>
+          )}
           {mate && <Bar value={mate.revive} className="green" />}
-          {tip.text.includes("restore power") && snap.fuseProgress > 0 && <Bar value={snap.fuseProgress} className="green" />}
+          {(tip.text.includes("power") || tip.text.includes("Power")) && snap.fuseProgress > 0 && (
+            <Bar value={snap.fuseProgress} className="green" />
+          )}
         </div>
       )}
       {me.status === "down" && (
@@ -491,6 +592,7 @@ export function Results({ snap, me, onStart, onLeave }: {
     <main className={`screen over ${snap.result === "escaped" ? "won" : ""}`}>
       <div className="panel">
         <h1>{copy?.headline ?? fallbackTitle}</h1>
+        <p className="results-hi" role="status">{resultsMissionHi(snap.result, snap.result === "escaped")}</p>
         <p className="reached">
           {copy?.detail ?? fallbackLine} Rooms cleared: <b>{snap.cards.length} of {CARDS}</b>.
           {snap.result === "escaped" && <> Time to spare: <b>{clock(snap.timer)}</b>.</>}

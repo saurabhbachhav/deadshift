@@ -122,7 +122,13 @@ kbd {
 .lobby-card--squad { grid-column: 1; }
 .lobby-card--twist { grid-column: 2; grid-row: 1; }
 .lobby-card--job { grid-column: 2; }
+.lobby-card--mission.lobby-card--wide { grid-column: 1 / -1; }
 .lobby-card--roles { grid-column: 1 / -1; }
+.mission-intro-en, .mission-step-en { color: var(--dim); font-size: .82rem; display: block; margin-top: .15rem; }
+.mission-lobby-steps { margin: .5rem 0 0; padding: 0; list-style: none; display: grid; gap: .65rem; }
+.mission-lobby-steps li { display: flex; gap: .65rem; align-items: flex-start; padding: .55rem .65rem; background: #080c0a; border: 1px solid #2a3530; border-radius: 6px; text-align: left; }
+.mission-step-num { font-size: 1.35rem; line-height: 1.2; }
+.mission-lobby-steps p { margin: .25rem 0 0; font-size: .88rem; color: #c8d4cc; }
 .lobby-card--atmosphere { grid-column: 1 / -1; }
 .lobby-card--controls { grid-column: 1 / -1; }
 .lobby-actions { display: grid; gap: .25rem; justify-items: center; padding-top: .25rem; }
@@ -246,7 +252,37 @@ tr.you { background: #ffffff0d; font-weight: 700; }
 .place { left: 2rem; top: 1.6rem; display: flex; align-items: center; gap: .9rem; }
 .place strong { display: block; font: 400 1.5rem/1.1 var(--display); }
 .place span { color: var(--dim); font-size: .92rem; }
-.task { left: 50%; top: 1.7rem; transform: translateX(-50%); text-align: center; width: min(420px, 40vw); }
+.task { left: 50%; top: 1.7rem; transform: translateX(-50%); text-align: center; width: min(480px, 92vw); }
+.mission-current {
+  display: flex; align-items: center; gap: .55rem; width: 100%; margin: .35rem 0 .45rem;
+  padding: .45rem .65rem; background: rgba(8,14,12,.88); border: 1px solid #3d6b52;
+  border-radius: 8px; cursor: pointer; color: inherit; font: inherit; text-align: left;
+}
+.mission-current .step-badge { font-size: 1.5rem; }
+.mission-current .step-label { display: grid; gap: .05rem; flex: 1; }
+.mission-current .step-label small { color: var(--amber); font-weight: 700; letter-spacing: .06em; font-size: .65rem; }
+.mission-current .step-label strong { font-size: 1.05rem; color: #e8fff0; }
+.mission-current .pulse-step { animation: stepPulse 1.6s ease-in-out infinite; }
+.mission-current .step-en { font-size: .75rem; color: var(--dim); }
+.mission-steps-hud { list-style: none; margin: .35rem 0 .5rem; padding: .4rem; background: rgba(0,0,0,.45); border-radius: 6px; text-align: left; font-size: .82rem; }
+.mission-steps-hud li { display: flex; gap: .4rem; padding: .2rem 0; opacity: .55; }
+.mission-steps-hud li.active { opacity: 1; color: var(--amber); font-weight: 700; }
+.mission-steps-hud li.done { opacity: .85; color: #7dcea0; }
+@keyframes stepPulse { 0%, 100% { opacity: 1; } 50% { opacity: .72; } }
+.mission-overlay {
+  position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
+  background: rgba(2,5,4,.82); padding: 1.5rem;
+}
+.mission-overlay-panel {
+  max-width: 28rem; width: 100%; padding: 1.5rem 1.35rem; background: var(--panel);
+  border: 1px solid #3d6b52; border-top: 4px solid var(--red); text-align: left;
+}
+.mission-overlay-panel h2 { margin: 0 0 .25rem; color: #e8fff0; }
+.mission-overlay-en { color: var(--dim); font-size: .9rem; margin: 0 0 1rem; }
+.mission-overlay-list { margin: 0 0 1.25rem; padding-left: 1.1rem; display: grid; gap: .45rem; font-size: .92rem; line-height: 1.35; }
+.results-hi { font-size: 1.15rem; color: var(--amber); margin: .5rem 0 1rem; font-weight: 700; }
+.prompt .door-hint { display: grid; gap: .35rem; margin-top: .5rem; font-size: .88rem; color: #c8e6d0; }
+.prompt .door-hint kbd { margin-right: .25rem; }
 .task strong { font: 400 2.8rem/1 var(--display); font-variant-numeric: tabular-nums; }
 .task .late { color: var(--red); }
 .task p { font-weight: 600; margin: .2rem 0 .5rem; }

@@ -31,22 +31,14 @@ import {
 import { HauntFx, addBloodDecal } from "./hauntFx";
 import { SecurityGuide } from "./securityGuide";
 import { GfxPost, type GfxQuality } from "./postprocess";
-
-export interface Hud {
-  ammo: number; reloading: boolean; locked: boolean; hurtAt: number;
-  hitAt: number; headshot: boolean; aiming: boolean;
-  /** What E would do right now. */
-  use: Use | null;
-  /** When you last went through a door, for the fade to black. */
-  doorAt: number;
-}
+import { PLAYER_COLORS, type Hud } from "./hudTypes";
 
 const WALK = 5;
 const BASE_SPRINT = 7.5;
 const BASE_TORCH = 75;
 const BASE_TORCH_RANGE = 30;
 const BASE_FOG = 0.05;
-export const PLAYER_COLORS = ["#38bdf8", "#f472b6", "#facc15", "#a78bfa", "#fb923c", "#4ade80"];
+export type { Hud } from "./hudTypes";
 type Actor = MateActor;
 
 const TPP_DISTANCE = 2.85;
@@ -119,7 +111,7 @@ export class Game {
   private frame = 0;
   private last = performance.now();
   private frameMs = 16;
-  private pixelRatio = Math.min(devicePixelRatio, 1.5);
+  private pixelRatio = Math.min(typeof window !== "undefined" ? window.devicePixelRatio : 1, 1.5);
   private nextQualityCheck = performance.now() + 4000;
   private cleanup = new AbortController();
   private stopAmbience: () => void;
@@ -759,6 +751,7 @@ export class Game {
     this.updateSound(now);
   const me = this.me;
     if (this.snap && me) {
+      if (me.f === STREET_F) this.guide.setVisitedCourtyard(true);
       this.guide.tick(this.snap, me, `${this.snap.cards.length}:${this.snap.hasFloor5Artifact}:${this.snap.power}`, (line) => {
         this.onGuide?.(line);
         if (line?.text) this.guideVoice.speak(line.text, { whisper: line.whisper });
