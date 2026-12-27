@@ -76,6 +76,8 @@ export interface Snapshot {
   timeOfDay: TimeOfDay;
   /** Background music choice (client resolves rotate). */
   bgmTrack: BgmTrack;
+  /** Room background music (host). SFX and ambience still play. */
+  bgmEnabled: boolean;
   /** Room UI language (host sets in lobby). */
   locale: Locale;
   players: PlayerSnap[]; zombies: ZombieSnap[];
@@ -107,8 +109,8 @@ export type ServerMsg =
 
 export type ClientMsg =
   | { t: "join"; name: string; code: string | null }
-  | { t: "start"; timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; locale?: Locale }
-  | { t: "opts"; timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; locale?: Locale }
+  | { t: "start"; timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; bgmEnabled?: boolean; locale?: Locale }
+  | { t: "opts"; timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; bgmEnabled?: boolean; locale?: Locale }
   | { t: "move"; f: number; x: number; z: number; yaw: number }
   | { t: "shoot"; yaw: number; pitch: number; hits: { id: number; head: boolean }[] }
   | { t: "reload" }

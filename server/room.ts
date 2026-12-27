@@ -11,7 +11,9 @@ import { FLOOR5_INDEX, HELIX_ARTIFACT_KIND } from "../shared/floor5Mystery";
 import { RoleId, ROLES, assignRoles } from "../shared/roles";
 import { assignRoomThemes, type RoomSkin } from "../shared/themes";
 import { canRestorePower, storyPhase } from "../shared/thriller";
-import { BgmTrack, DEFAULT_BGM_TRACK, DEFAULT_LOCALE, DEFAULT_TIME_OF_DAY, Locale, TimeOfDay } from "../shared/settings";
+import {
+  BgmTrack, DEFAULT_BGM_ENABLED, DEFAULT_BGM_TRACK, DEFAULT_LOCALE, DEFAULT_TIME_OF_DAY, Locale, TimeOfDay,
+} from "../shared/settings";
 
 const MAX_MOVE_SPEED = 12; // generous: covers sprint plus network jitter
 const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -58,6 +60,7 @@ export class Room {
   rooms: RoomSkin[] = [];
   timeOfDay: TimeOfDay = DEFAULT_TIME_OF_DAY;
   bgmTrack: BgmTrack = DEFAULT_BGM_TRACK;
+  bgmEnabled = DEFAULT_BGM_ENABLED;
   locale: Locale = DEFAULT_LOCALE;
   private daily: Daily = dailyFor(new Date());
   private progressKey = "";
@@ -116,11 +119,14 @@ export class Room {
         if (id !== this.host || this.phase === "play") break;
         if (m.timeOfDay === "day" || m.timeOfDay === "night") this.timeOfDay = m.timeOfDay;
         if (m.bgmTrack === "a" || m.bgmTrack === "b" || m.bgmTrack === "rotate") this.bgmTrack = m.bgmTrack;
+        if (m.bgmEnabled === true || m.bgmEnabled === false) this.bgmEnabled = m.bgmEnabled;
         if (m.locale === "hi" || m.locale === "en") this.locale = m.locale;
         this.start();
         break;
       case "opts":
-        if (id !== this.host || this.phase === "play") break;
+        if (id !== this.host) break;
+        if (m.bgmEnabled === true || m.bgmEnabled === false) this.bgmEnabled = m.bgmEnabled;
+        if (this.phase === "play") break;
         if (m.timeOfDay === "day" || m.timeOfDay === "night") this.timeOfDay = m.timeOfDay;
         if (m.bgmTrack === "a" || m.bgmTrack === "b" || m.bgmTrack === "rotate") this.bgmTrack = m.bgmTrack;
         if (m.locale === "hi" || m.locale === "en") this.locale = m.locale;
@@ -810,6 +816,7 @@ export class Room {
       fuseProgress: r(this.fuseProgress),
       timeOfDay: this.timeOfDay,
       bgmTrack: this.bgmTrack,
+      bgmEnabled: this.bgmEnabled,
       locale: this.locale,
       players: [...this.players.values()].map((p) => {
         const weapon = this.inHand(p);

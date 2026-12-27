@@ -59,6 +59,20 @@ const S = {
     hi: "English UI. Koi automatic awaaz nahi — hint button dabao.",
     en: "English UI. No automatic voice — tap hint buttons when you want audio.",
   },
+  musicRoom: { hi: "Room music", en: "Room music" },
+  musicOn: { hi: "On", en: "On" },
+  musicOff: { hi: "Off", en: "Off" },
+  musicRoomNoteOn: {
+    hi: "Sad background music chalegi (host choice). SFX alag.",
+    en: "Sad background music plays for everyone (host). Gun and ambience SFX stay on.",
+  },
+  musicRoomNoteOff: {
+    hi: "Room music band — sirf game sounds.",
+    en: "Room music off — only gameplay sounds.",
+  },
+  musicPersonal: { hi: "Mera music", en: "My music" },
+  musicPersonalMuted: { hi: "Muted (sirf tumhare liye)", en: "Muted (just for you)" },
+  musicPersonalOn: { hi: "On (room allow kare to)", en: "On (if room allows)" },
 } as const satisfies Record<string, Bilingual>;
 
 export type StringKey = keyof typeof S;

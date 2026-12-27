@@ -7,8 +7,11 @@ import { preloadCharacterModels } from "./characters";
 import { Game } from "./engine";
 import type { Hud } from "./hudTypes";
 import { normalizeSnapshot } from "./snapshot";
-import { DEFAULT_BGM_TRACK, DEFAULT_LOCALE, DEFAULT_TIME_OF_DAY, type Locale } from "../shared/settings";
-import { applyBgmFromSnap, startSadMusic, stopSadMusic } from "./sound";
+import {
+  DEFAULT_BGM_ENABLED, DEFAULT_BGM_TRACK, DEFAULT_LOCALE, DEFAULT_TIME_OF_DAY, type Locale,
+} from "../shared/settings";
+import { isPersonalBgmMuted, setPersonalBgmMuted } from "./bgmPrefs";
+import { applyBgmFromSnap, stopSadMusic } from "./sound";
 import { stopUiSpeech } from "./clickVoice";
 import { Home, HudView, Lobby, Lost, MatchStartOverlay, Paused, Results } from "./ui";
 
@@ -28,6 +31,7 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
   const [storyLine, setStoryLine] = useState<{ text: string; speaker?: string } | null>(null);
   const [guideLine, setGuideLine] = useState<{ text: string; speaker?: string } | null>(null);
   const [missionOverlayDismissed, setMissionOverlayDismissed] = useState(false);
+  const [personalBgmMute, setPersonalBgmMute] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const game = useRef<Game | null>(null);
   const socket = useRef<WebSocket | null>(null);
@@ -54,6 +58,10 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
   }, []);
 
   useEffect(() => reset, [reset]);
+
+  useEffect(() => {
+    setPersonalBgmMute(isPersonalBgmMuted());
+  }, []);
 
   const join = useCallback((player: string, code: string | null) => {
     reset();
@@ -146,8 +154,14 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
   const phase = snap?.phase;
   useEffect(() => {
     if (!session || !snap) return;
-    applyBgmFromSnap(snap.phase, snap.timer, snap.bgmTrack ?? DEFAULT_BGM_TRACK, session.code);
-  }, [session, snap?.phase, snap?.timer, snap?.bgmTrack, snap?.twistId]);
+    applyBgmFromSnap(
+      snap.phase,
+      snap.timer,
+      snap.bgmTrack ?? DEFAULT_BGM_TRACK,
+      session.code,
+      snap.bgmEnabled !== false,
+    );
+  }, [session, snap?.phase, snap?.timer, snap?.bgmTrack, snap?.bgmEnabled, snap?.twistId, personalBgmMute]);
 
   useEffect(() => {
     if (phase === "lobby" || phase === "over") stopUiSpeech();
@@ -170,12 +184,18 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
       t: "start",
       timeOfDay: snap?.timeOfDay ?? DEFAULT_TIME_OF_DAY,
       bgmTrack: snap?.bgmTrack ?? DEFAULT_BGM_TRACK,
+      bgmEnabled: snap?.bgmEnabled ?? DEFAULT_BGM_ENABLED,
       locale: snap?.locale ?? DEFAULT_LOCALE,
     });
     game.current?.lock();
   };
-  const setOpts = (o: { timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; locale?: Locale }) => {
+  const setOpts = (o: { timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; bgmEnabled?: boolean; locale?: Locale }) => {
     send({ t: "opts", ...o });
+  };
+  const togglePersonalBgm = (muted: boolean) => {
+    setPersonalBgmMuted(muted);
+    setPersonalBgmMute(muted);
+    if (muted) stopSadMusic();
   };
   const link = `${shareOrigin ?? (typeof location === "undefined" ? "" : location.origin)}/?room=${session.code}`;
   const me = snap?.players.find((p) => p.id === session.id);
@@ -202,7 +222,16 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
                 dismissed={missionOverlayDismissed}
                 onDismiss={() => setMissionOverlayDismissed(true)}
               />
-              <HudView snap={snap} me={me} hud={hud} kills={kills} storyLine={storyLine} guideLine={guideLine} />
+              <HudView
+                snap={snap}
+                me={me}
+                hud={hud}
+                kills={kills}
+                storyLine={storyLine}
+                guideLine={guideLine}
+                personalBgmMuted={personalBgmMute}
+                onPersonalBgmMute={togglePersonalBgm}
+              />
             </>
           )}
           {playing && hud && !hud.locked && <Paused onResume={() => game.current?.lock()} onLeave={home} />}

@@ -7,6 +7,7 @@ export type BgmTrack = "a" | "b" | "rotate";
 
 export const DEFAULT_TIME_OF_DAY: TimeOfDay = "night";
 export const DEFAULT_BGM_TRACK: BgmTrack = "a";
+export const DEFAULT_BGM_ENABLED = true;
 
 export const TIME_LABELS: Record<TimeOfDay, string> = {
   day: "Day — lit offices, lighter fog",

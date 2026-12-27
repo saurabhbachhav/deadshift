@@ -310,6 +310,16 @@ tr.you { background: #ffffff0d; font-weight: 700; }
 .outbreak-meter {
   right: 1.5rem; top: 1.35rem; text-align: right; min-width: 10rem;
 }
+.bgm-personal {
+  position: fixed; right: 1.5rem; top: 4.75rem; z-index: 12;
+  display: flex; flex-direction: column; align-items: flex-end; gap: .1rem;
+  padding: .35rem .55rem; border-radius: 6px; border: 1px solid rgba(255,255,255,.22);
+  background: rgba(6,10,14,.82); color: #d5dde8; font: 700 .78rem/1.2 var(--mono);
+  cursor: pointer;
+}
+.bgm-personal small { font-weight: 600; font-size: .62rem; color: var(--dim); letter-spacing: .04em; }
+.bgm-personal.muted { opacity: .75; border-color: rgba(231,76,60,.45); color: #f5b7b1; }
+.lobby-card--atmosphere .music-track-label { margin: .65rem 0 .25rem; font-size: .82rem; font-weight: 700; color: var(--dim); }
 .outbreak-label {
   display: block; font: 700 .68rem/1.2 var(--mono); letter-spacing: .12em; color: #f1c40f;
 }

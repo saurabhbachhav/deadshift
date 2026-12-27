@@ -67,6 +67,23 @@ test("every floor's stairs, lift, start and item spots are connected", () => {
   }
 });
 
+test("host can disable room music in lobby and toggle it during play", () => {
+  const { room, inbox } = setup(["a", "b"]);
+  room.handle("b", { t: "opts", bgmEnabled: false });
+  assert.equal(room.bgmEnabled, true);
+  room.handle("a", { t: "opts", bgmEnabled: false });
+  assert.equal(room.bgmEnabled, false);
+  room.handle("a", { t: "start", bgmEnabled: false });
+  assert.equal(room.phase, "play");
+  room.handle("a", { t: "opts", bgmEnabled: true });
+  assert.equal(room.bgmEnabled, true);
+  room.handle("b", { t: "opts", bgmTrack: "b" });
+  assert.equal(room.bgmTrack, "a", "non-host cannot change track after start");
+  room.sendSnapshot();
+  const snap = inbox.filter((m) => "t" in m && m.t === "snap" && "bgmEnabled" in m).at(-1) as { bgmEnabled: boolean } | undefined;
+  assert.equal(snap?.bgmEnabled, true);
+});
+
 test("only the host can start", () => {
   const { room } = setup(["a", "b"]);
   room.handle("b", { t: "start" });

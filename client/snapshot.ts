@@ -18,5 +18,6 @@ export function normalizeSnapshot(raw: Snapshot): Snapshot {
     locale: localeFromSnap((raw as Snapshot).locale ?? DEFAULT_LOCALE),
     timeOfDay: raw.timeOfDay === "day" ? "day" : "night",
     bgmTrack: raw.bgmTrack === "b" || raw.bgmTrack === "rotate" ? raw.bgmTrack : "a",
+    bgmEnabled: raw.bgmEnabled !== false,
   };
 }

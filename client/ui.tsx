@@ -146,7 +146,7 @@ const controlRows = (locale: Locale): [string, StringKey][] => [
 
 export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
   snap: Snapshot; me: PlayerSnap; code: string; link: string; onStart: () => void; onLeave: () => void;
-  onOpts: (o: { timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; locale?: Locale }) => void;
+  onOpts: (o: { timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; bgmEnabled?: boolean; locale?: Locale }) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const field = useRef<HTMLInputElement>(null);
@@ -169,10 +169,16 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
     onOpts({ timeOfDay });
   };
   const pickBgm = (bgmTrack: BgmTrack) => {
-    if (!isHost) return;
+    if (!isHost || snap.bgmEnabled === false) return;
     uiTap();
     onOpts({ bgmTrack });
   };
+  const pickBgmEnabled = (bgmEnabled: boolean) => {
+    if (!isHost) return;
+    uiTap();
+    onOpts({ bgmEnabled });
+  };
+  const roomMusicOn = snap.bgmEnabled !== false;
   const pickLocale = (locale: Locale) => {
     if (!isHost) return;
     uiTap();
@@ -287,14 +293,26 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
                 <p className="note subtle">{TIME_LABELS[snap.timeOfDay]}</p>
               </div>
               <div className="control-group">
-                <h3>Music</h3>
+                <h3>{t(loc, "musicRoom")}</h3>
                 <div className="toggle-row">
-                  {(["a", "b", "rotate"] as BgmTrack[]).map((t) => (
-                    <button key={t} type="button" className={`chip${snap.bgmTrack === t ? " on" : ""}`} disabled={!isHost}
-                      onClick={() => pickBgm(t)}>{t === "a" ? "Track A" : t === "b" ? "Track B" : "Auto"}</button>
-                  ))}
+                  <button type="button" className={`chip${roomMusicOn ? " on" : ""}`} disabled={!isHost}
+                    onClick={() => pickBgmEnabled(true)}>{t(loc, "musicOn")}</button>
+                  <button type="button" className={`chip${!roomMusicOn ? " on" : ""}`} disabled={!isHost}
+                    onClick={() => pickBgmEnabled(false)}>{t(loc, "musicOff")}</button>
                 </div>
-                <p className="note subtle">{BGM_LABELS[snap.bgmTrack]}</p>
+                <p className="note subtle">{t(loc, roomMusicOn ? "musicRoomNoteOn" : "musicRoomNoteOff")}</p>
+                {roomMusicOn && (
+                  <>
+                    <h3 className="music-track-label">Track</h3>
+                    <div className="toggle-row">
+                      {(["a", "b", "rotate"] as BgmTrack[]).map((tr) => (
+                        <button key={tr} type="button" className={`chip${snap.bgmTrack === tr ? " on" : ""}`} disabled={!isHost}
+                          onClick={() => pickBgm(tr)}>{tr === "a" ? "Track A" : tr === "b" ? "Track B" : "Auto"}</button>
+                      ))}
+                    </div>
+                    <p className="note subtle">{BGM_LABELS[snap.bgmTrack]}</p>
+                  </>
+                )}
               </div>
               <div className="control-group">
                 <h3>{t(loc, "language")}</h3>
@@ -436,10 +454,12 @@ export function MatchStartOverlay({ snap, dismissed, onDismiss }: {
   );
 }
 
-export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
+export function HudView({ snap, me, hud, kills, storyLine, guideLine, personalBgmMuted, onPersonalBgmMute }: {
   snap: Snapshot; me: PlayerSnap; hud: Hud; kills: Kill[];
   storyLine: { text: string; speaker?: string } | null;
   guideLine: { text: string; speaker?: string } | null;
+  personalBgmMuted: boolean;
+  onPersonalBgmMute: (muted: boolean) => void;
 }) {
   const mate = hud.use?.kind === "revive" ? snap.players.find((p) => hud.use?.kind === "revive" && p.id === hud.use.id) : undefined;
   const gun = WEAPONS[me.weapon];
@@ -569,6 +589,16 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
           {storyLine?.text ?? hudWhisper(thrillerOf(snap), snap.rooms)}
         </p>
       )}
+      <button
+        type="button"
+        className={`bgm-personal hud-interactive${personalBgmMuted ? " muted" : ""}`}
+        title={t(loc, personalBgmMuted ? "musicPersonalMuted" : "musicPersonalOn")}
+        onClick={() => { uiTap(); onPersonalBgmMute(!personalBgmMuted); }}
+      >
+        {personalBgmMuted ? "♪ Off" : "♪ On"}
+        <small>{t(loc, "musicPersonal")}</small>
+      </button>
+
       <div className="task">
         <strong className={snap.timer <= 60 ? "late" : ""}>{clock(snap.timer)}</strong>
         <button

@@ -1,6 +1,7 @@
 // Game-facing audio API (synthesised — no asset files).
 
 import { BgmVariant, SadAmbientMusic } from "./ambientMusic";
+import { isPersonalBgmMuted } from "./bgmPrefs";
 import { BgmTrack, resolveBgmVariant } from "../shared/settings";
 import type { Phase } from "../shared/game";
 import { disposeBus, isMuted, setMasterVolume as setBusVolume, setMuted as setBusMuted, getMasterVolume } from "./audio/bus";
@@ -65,7 +66,17 @@ export function startSadMusic(mode: "lobby" | "play", variant: BgmVariant = sadV
 }
 
 /** Keep procedural/file bed aligned with lobby track choice (and rotate). */
-export function applyBgmFromSnap(phase: Phase | undefined, timer: number, track: BgmTrack, roomCode: string) {
+export function applyBgmFromSnap(
+  phase: Phase | undefined,
+  timer: number,
+  track: BgmTrack,
+  roomCode: string,
+  roomBgmEnabled: boolean,
+) {
+  if (!roomBgmEnabled || isPersonalBgmMuted()) {
+    stopSadMusic();
+    return;
+  }
   const variant = resolveBgmVariant(track, roomCode, timer);
   const mode: "lobby" | "play" = phase === "play" ? "play" : "lobby";
   if (sadMusic && sadVariant === variant) {
