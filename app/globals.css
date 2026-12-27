@@ -122,7 +122,13 @@ kbd {
 .lobby-card--squad { grid-column: 1; }
 .lobby-card--twist { grid-column: 2; grid-row: 1; }
 .lobby-card--job { grid-column: 2; }
+.lobby-card--mission.lobby-card--wide { grid-column: 1 / -1; }
 .lobby-card--roles { grid-column: 1 / -1; }
+.mission-intro-en, .mission-step-en { color: var(--dim); font-size: .82rem; display: block; margin-top: .15rem; }
+.mission-lobby-steps { margin: .5rem 0 0; padding: 0; list-style: none; display: grid; gap: .65rem; }
+.mission-lobby-steps li { display: flex; gap: .65rem; align-items: flex-start; padding: .55rem .65rem; background: #080c0a; border: 1px solid #2a3530; border-radius: 6px; text-align: left; }
+.mission-step-num { font-size: 1.35rem; line-height: 1.2; }
+.mission-lobby-steps p { margin: .25rem 0 0; font-size: .88rem; color: #c8d4cc; }
 .lobby-card--atmosphere { grid-column: 1 / -1; }
 .lobby-card--controls { grid-column: 1 / -1; }
 .lobby-actions { display: grid; gap: .25rem; justify-items: center; padding-top: .25rem; }
@@ -239,14 +245,86 @@ tr.you { background: #ffffff0d; font-weight: 700; }
 .vitals .bar > span { background: var(--green); }
 .vitals.low .number { color: var(--red); }
 .vitals.low .bar > span { background: var(--red); }
-.arsenal { right: 2rem; bottom: 1.8rem; text-align: right; }
+.gta-vitals {
+  right: 1.6rem; bottom: 1.35rem; width: 11.5rem; display: grid; gap: .35rem;
+  background: linear-gradient(135deg, rgba(0,0,0,.55), rgba(12,18,24,.35));
+  border: 1px solid rgba(255,255,255,.12); padding: .45rem .55rem .5rem;
+}
+.gta-bar-block { display: grid; grid-template-columns: 4.2rem 1fr; align-items: center; gap: .35rem; }
+.gta-stat-label {
+  font: 700 .62rem/1 var(--mono); letter-spacing: .08em; color: #f0f4f8; text-align: right;
+}
+.gta-bar {
+  display: block; height: 14px; background: rgba(0,0,0,.65); border: 1px solid rgba(255,255,255,.18);
+  box-shadow: inset 0 0 6px #000c;
+}
+.gta-bar > i {
+  display: block; height: 100%; width: 100%; transform-origin: left center;
+  background: linear-gradient(90deg, #2ecc71, #27ae60);
+}
+.gta-bar.health > i { background: linear-gradient(90deg, #e74c3c, #c0392b); }
+.gta-bar.cover > i { background: linear-gradient(90deg, #3498db, #2980b9); }
+.gta-vitals.low .gta-bar.health > i { background: linear-gradient(90deg, #ff5c4d, #c0392b); animation: pulse 1s infinite; }
+.minimap {
+  left: 1.25rem; bottom: 1.25rem; width: 132px; height: 132px; border-radius: 6px;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.2), 0 8px 24px #000a;
+}
+.outbreak-meter {
+  right: 1.5rem; top: 1.35rem; text-align: right; min-width: 10rem;
+}
+.outbreak-label {
+  display: block; font: 700 .68rem/1.2 var(--mono); letter-spacing: .12em; color: #f1c40f;
+}
+.outbreak-stars { list-style: none; margin: .35rem 0 0; padding: 0; display: flex; justify-content: flex-end; gap: .28rem; }
+.outbreak-stars li {
+  width: 1.15rem; height: 1.15rem; border: 1px solid rgba(255,255,255,.35);
+  background: rgba(0,0,0,.45); transform: skewX(-8deg);
+}
+.outbreak-stars li.lit { background: linear-gradient(180deg, #e67e22, #c0392b); box-shadow: 0 0 10px rgba(231,76,60,.65); }
+.mission-subtitle { font-family: var(--display); letter-spacing: .02em; }
+.cam-mode {
+  left: 50%; bottom: 5.5rem; transform: translateX(-50%); font-size: .82rem; font-weight: 600;
+  color: #d5dde8; opacity: .85;
+}
+.gta-hud .feed { top: 4.5rem; }
+.arsenal { right: 2rem; bottom: 6.2rem; text-align: right; }
 .ammo { display: flex; justify-content: flex-end; align-items: baseline; gap: .4rem; color: var(--dim); }
 .ammo .number { color: var(--text); }
 .gun-name { font-weight: 600; }
 .place { left: 2rem; top: 1.6rem; display: flex; align-items: center; gap: .9rem; }
 .place strong { display: block; font: 400 1.5rem/1.1 var(--display); }
 .place span { color: var(--dim); font-size: .92rem; }
-.task { left: 50%; top: 1.7rem; transform: translateX(-50%); text-align: center; width: min(420px, 40vw); }
+.task { left: 50%; top: 1.7rem; transform: translateX(-50%); text-align: center; width: min(480px, 92vw); }
+.mission-current {
+  display: flex; align-items: center; gap: .55rem; width: 100%; margin: .35rem 0 .45rem;
+  padding: .45rem .65rem; background: rgba(8,14,12,.88); border: 1px solid #3d6b52;
+  border-radius: 8px; cursor: pointer; color: inherit; font: inherit; text-align: left;
+}
+.mission-current .step-badge { font-size: 1.5rem; }
+.mission-current .step-label { display: grid; gap: .05rem; flex: 1; }
+.mission-current .step-label small { color: var(--amber); font-weight: 700; letter-spacing: .06em; font-size: .65rem; }
+.mission-current .step-label strong { font-size: 1.05rem; color: #e8fff0; }
+.mission-current .pulse-step { animation: stepPulse 1.6s ease-in-out infinite; }
+.mission-current .step-en { font-size: .75rem; color: var(--dim); }
+.mission-steps-hud { list-style: none; margin: .35rem 0 .5rem; padding: .4rem; background: rgba(0,0,0,.45); border-radius: 6px; text-align: left; font-size: .82rem; }
+.mission-steps-hud li { display: flex; gap: .4rem; padding: .2rem 0; opacity: .55; }
+.mission-steps-hud li.active { opacity: 1; color: var(--amber); font-weight: 700; }
+.mission-steps-hud li.done { opacity: .85; color: #7dcea0; }
+@keyframes stepPulse { 0%, 100% { opacity: 1; } 50% { opacity: .72; } }
+.mission-overlay {
+  position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
+  background: rgba(2,5,4,.82); padding: 1.5rem;
+}
+.mission-overlay-panel {
+  max-width: 28rem; width: 100%; padding: 1.5rem 1.35rem; background: var(--panel);
+  border: 1px solid #3d6b52; border-top: 4px solid var(--red); text-align: left;
+}
+.mission-overlay-panel h2 { margin: 0 0 .25rem; color: #e8fff0; }
+.mission-overlay-en { color: var(--dim); font-size: .9rem; margin: 0 0 1rem; }
+.mission-overlay-list { margin: 0 0 1.25rem; padding-left: 1.1rem; display: grid; gap: .45rem; font-size: .92rem; line-height: 1.35; }
+.results-hi { font-size: 1.15rem; color: var(--amber); margin: .5rem 0 1rem; font-weight: 700; }
+.prompt .door-hint { display: grid; gap: .35rem; margin-top: .5rem; font-size: .88rem; color: #c8e6d0; }
+.prompt .door-hint kbd { margin-right: .25rem; }
 .task strong { font: 400 2.8rem/1 var(--display); font-variant-numeric: tabular-nums; }
 .task .late { color: var(--red); }
 .task p { font-weight: 600; margin: .2rem 0 .5rem; }

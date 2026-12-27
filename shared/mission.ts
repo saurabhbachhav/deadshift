@@ -1,0 +1,206 @@
+// Five-step mission — single source for lobby, HUD, CCTV guide, and overlay.
+
+import { CARDS, MATCH_SECONDS, Result, Snapshot, STREET_F, squadAtExit } from "./game";
+
+/** Minimal fields for step logic (HUD + guide). */
+export type MissionProgress = Pick<
+  Snapshot,
+  "phase" | "result" | "cards" | "power" | "hasFloor5Artifact" | "timer"
+>;
+import { FLOOR5_INDEX } from "./floor5Mystery";
+import { helixRoomName } from "./themes";
+import type { RoomSkin } from "./themes";
+
+export const MISSION_STEP_COUNT = 5;
+
+export interface MissionStep {
+  step: number;
+  icon: string;
+  titleHi: string;
+  titleEn: string;
+  detailHi: string;
+  detailEn: string;
+  /** Spoken/shown when this step is active */
+  activeHi: string;
+  optional?: boolean;
+}
+
+export const MISSION_STEPS: readonly MissionStep[] = [
+  {
+    step: 1,
+    icon: "🌿",
+    titleHi: "Courtyard (optional)",
+    titleEn: "Courtyard loot",
+    detailHi: "Lobby door → E → bahar street. Loot optional — andar wapas E se.",
+    detailEn: "Lobby door → E → street courtyard. Loot is optional — re-enter with E.",
+    activeHi: "Pehle courtyard? Lobby door pe E — bahar loot. Zaroori nahi, skip kar sakte ho.",
+    optional: true,
+  },
+  {
+    step: 2,
+    icon: "🔑",
+    titleHi: "Har zone ka token",
+    titleEn: "Access tokens",
+    detailHi: "Seedhi se har horror zone me jao — har floor pe access token uthao.",
+    detailEn: "Take the stairs through each zone — grab every access token.",
+    activeHi: "Seedhi pakdo. Har zone me ek access token — core ke paas SEEDHI.",
+  },
+  {
+    step: 3,
+    icon: "💾",
+    titleHi: "Helix drive",
+    titleEn: "Helix drive",
+    detailHi: "Sealed wing (Helix zone) me encrypted drive dhoondo.",
+    detailEn: "Find the encrypted drive in the Helix sealed wing.",
+    activeHi: "Helix wing. Drive chahiye — bina iske fuse nahi khulega.",
+  },
+  {
+    step: 4,
+    icon: "⚡",
+    titleHi: "Power on",
+    titleEn: "Restore power",
+    detailHi: "Top relay / fuse box pe E dabaye rakho jab tak power on na ho.",
+    detailEn: "Hold E at the fuse box until power returns.",
+    activeHi: "Fuse box. E dabaye rakho — power on karo.",
+  },
+  {
+    step: 5,
+    icon: "🚪",
+    titleHi: "Lift neeche, saath exit",
+    titleEn: "Lift down & escape",
+    detailHi: "Power ke baad lift se lobby, sab squad door pe — E se bahar.",
+    detailEn: "After power: lift to lobby, whole squad at the door — E to escape.",
+    activeHi: "Lift chalu. Neeche lobby — sab saath door pe. Niklo.",
+  },
+];
+
+export const LOBBY_MISSION_INTRO = {
+  headingHi: "10 minute — kya karna hai",
+  headingEn: "10-minute mission",
+  subHi: "Neeche 5 steps. Optional step 1 skip kar sakte ho.",
+  subEn: "Five steps below. Step 1 is optional.",
+};
+
+export const MATCH_START_OVERLAY = {
+  titleHi: "Kya karna hai",
+  titleEn: "What to do",
+  dismissHi: "Samajh gaya — khelna shuru",
+  dismissEn: "Got it — let's play",
+  bulletsHi: MISSION_STEPS.map((s) => `${s.step}. ${s.titleHi} — ${s.detailHi}`),
+};
+
+/** Optional step 1 done if skipped (any token/progress) or player chose courtyard. */
+export function missionStepState(
+  snap: MissionProgress,
+  opts?: { visitedCourtyard?: boolean },
+): { current: number; statuses: ("done" | "active" | "pending")[] } {
+  const statuses: ("done" | "active" | "pending")[] = MISSION_STEPS.map(() => "pending");
+  const cardsDone = snap.cards.length >= CARDS;
+  const driveDone = snap.hasFloor5Artifact;
+  const powerDone = snap.power;
+  const escaped = snap.phase === "over" && snap.result === "escaped";
+
+  let current = 1;
+  if (snap.power || snap.phase === "over") current = 5;
+  else if (cardsDone && driveDone) current = 4;
+  else if (cardsDone) current = 3;
+  else if (
+    snap.cards.length > 0 ||
+    opts?.visitedCourtyard ||
+    snap.hasFloor5Artifact
+  ) {
+    current = 2;
+  }
+
+  const step1Done =
+    !!opts?.visitedCourtyard || snap.cards.length > 0 || driveDone || powerDone || current > 1;
+
+  for (let i = 0; i < MISSION_STEP_COUNT; i++) {
+    const n = i + 1;
+    if (n < current) statuses[i] = "done";
+    else if (n === current) statuses[i] = "active";
+    else statuses[i] = "pending";
+  }
+  if (step1Done && current > 1) statuses[0] = "done";
+  if (cardsDone) statuses[1] = current > 2 ? "done" : statuses[1];
+  if (driveDone && cardsDone) statuses[2] = current > 3 ? "done" : statuses[2];
+  if (powerDone) statuses[3] = current > 4 ? "done" : statuses[3];
+  if (escaped) statuses[4] = "done";
+
+  return { current, statuses };
+}
+
+export function missionHudLine(snap: MissionProgress, rooms?: RoomSkin[], visitedCourtyard?: boolean): string {
+  const { current } = missionStepState(snap, { visitedCourtyard });
+  const step = MISSION_STEPS[current - 1];
+  const helix = helixRoomName(rooms);
+  if (current === 3) return step.activeHi.replace("Helix", helix.split(" ")[0] ?? "Helix");
+  if (current === 2) {
+    const left = CARDS - snap.cards.length;
+    return left > 0 ? `${step.activeHi} (${left} baaki)` : step.activeHi;
+  }
+  return step.activeHi;
+}
+
+export function missionHudLineEn(snap: Snapshot, rooms?: RoomSkin[], visitedCourtyard?: boolean): string {
+  const { current } = missionStepState(snap, { visitedCourtyard });
+  return MISSION_STEPS[current - 1].titleEn;
+}
+
+/** CCTV / TTS — same active step, with light context */
+export function missionGuideLine(
+  snap: Snapshot,
+  me: { f: number; status: string },
+  ctx: { nearLift: boolean; nearStairs: boolean; nearStreet: boolean; nearExit: boolean; stale: boolean },
+  rooms?: RoomSkin[],
+  visitedCourtyard?: boolean,
+): { text: string; whisper?: boolean } {
+  if (snap.phase !== "play" || me.status === "dead") {
+    return { text: "" };
+  }
+  const { current } = missionStepState(snap, { visitedCourtyard });
+  const base = missionHudLine(snap, rooms, visitedCourtyard);
+
+  if (ctx.stale) {
+    return { text: `${base} Seedhi left core — lift tab tak band.`, whisper: true };
+  }
+  if (me.f === STREET_F && current <= 2) {
+    return { text: "Courtyard. Loot lo. Building entrance pe E — andar lobby.", whisper: true };
+  }
+  if (me.f === 0 && ctx.nearStreet && current === 1) {
+    return { text: "E — bahar courtyard (optional). Ya seedhi se seedha zones.", whisper: true };
+  }
+  if (me.f === 0 && ctx.nearExit) {
+    if (!snap.power) return { text: "Exit abhi band. Pehle tokens, drive, power.", whisper: true };
+    if (!squadAtExit(snap.players)) {
+      return { text: "Exit yahan — poori squad door pe lao. Phir E.", whisper: true };
+    }
+    return { text: "Sab ready. E — bahar niklo. Ab.", whisper: false };
+  }
+  if (ctx.nearStairs && current === 2) {
+    return { text: `${base}`, whisper: false };
+  }
+  if (ctx.nearLift && current === 5 && snap.power) {
+    return { text: "Lift. Neeche. Phir exit door — sab saath.", whisper: false };
+  }
+  return { text: base, whisper: current === 1 };
+}
+
+export const GUIDE_MATCH_START_MISSION: { text: string } = {
+  text: "Sun. Paanch kaam. Courtyard optional. Tokens. Helix drive. Power. Sab saath bahar. Das minute.",
+};
+
+export function resultsMissionHi(result: Result | null, escaped: boolean): string {
+  if (result === "escaped") return "Jeet — building chhod di, squad safe.";
+  if (result === "time") return "Haar — time khatam, andar hi reh gaye.";
+  if (result === "down") return "Haar — poori squad down, koi bacha nahi.";
+  return "Khel khatam.";
+}
+
+export function matchOverlayVisible(elapsedSeconds: number, dismissed: boolean): boolean {
+  return !dismissed && elapsedSeconds < 30;
+}
+
+export function matchElapsedFromSnap(snap: Snapshot): number {
+  return Math.max(0, MATCH_SECONDS - snap.timer);
+}

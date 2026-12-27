@@ -3,17 +3,29 @@
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { hindiVoiceStatus } from "./guideVoice";
 import {
-  BLEED_SECONDS, CARDS, COMPANIES, FLOORS, MATCH_SECONDS, MAX_HP, MAX_PLAYERS, PlayerSnap, Result, Snapshot, STREET_F, WEAPONS,
-  ZombieKind, squadAtExit,
+  BLEED_SECONDS, CARDS, COMPANIES, FLOORS, MATCH_SECONDS, MAX_HP, MAX_PLAYERS, PlayerSnap, Result, Snapshot, STREET_F, STATIONS, WEAPONS,
+  ZombieKind, squadAtExit, toWorld,
 } from "../shared/game";
+import {
+  LOBBY_MISSION_INTRO,
+  MATCH_START_OVERLAY,
+  MISSION_STEPS,
+  matchElapsedFromSnap,
+  matchOverlayVisible,
+  missionHudLine,
+  missionStepState,
+  resultsMissionHi,
+} from "../shared/mission";
 import { MONDAY_MORNING, TWISTS } from "../shared/daily";
 import { ROLES } from "../shared/roles";
-import { lobbyBriefing, ThrillerState, canRestorePower, hudObjective, hudWhisper, resultsCopy } from "../shared/thriller";
+import { lobbyBriefing, ThrillerState, canRestorePower, hudWhisper, resultsCopy } from "../shared/thriller";
 import type { RoomSkin } from "../shared/themes";
 import { ZOMBIE_NAMES } from "../shared/zombieLines";
-import { BGM_LABELS, TIME_LABELS, type BgmTrack, type TimeOfDay } from "../shared/settings";
+import { BGM_LABELS, TIME_LABELS, type BgmTrack, type Locale, type TimeOfDay } from "../shared/settings";
+import { LOCALE_LABELS, t, type StringKey } from "../shared/i18n-hi";
+import { drawMinimap } from "./minimap";
 import type { Kill } from "./App";
-import { Hud, PLAYER_COLORS } from "./engine";
+import { Hud, PLAYER_COLORS } from "./hudTypes";
 import { play } from "./sound";
 
 /** Quiet UI ticks — uses existing synthesized SFX, no new assets. */
@@ -41,7 +53,7 @@ const COURTYARD: RoomSkin = {
 };
 const zone = (snap: Snapshot, f: number): RoomSkin => {
   if (f === STREET_F) return COURTYARD;
-  const skin = snap.rooms[f];
+  const skin = snap.rooms?.[f];
   const co = COMPANIES[f];
   if (skin) return skin;
   if (co) return { name: co.name, tagline: co.line, accent: co.accent };
@@ -90,8 +102,8 @@ export function Home({ invite, error, busy, onJoin }: {
       <section className="title">
         <div className="floor-led" aria-hidden="true">☠</div>
         <h1>Deadshift</h1>
-        <p className="tagline">Co-op office horror — 10 minutes to escape.</p>
-        <p>Random horror rooms — tuned tough but fair. Tokens, power, stairs or lift, optional courtyard loot. Escape together in ten minutes.</p>
+        <p className="tagline">{t("hi", "tagline")}</p>
+        <p>{t("hi", "homeBlurb")}</p>
       </section>
       <form className="memo" onSubmit={submit}>
         <h2>Visitor sign-in</h2>
@@ -123,15 +135,18 @@ export function Home({ invite, error, busy, onJoin }: {
 
 // ---- Lobby ----
 
-const CONTROLS: [string, string][] = [
-  ["W A S D", "Move"], ["Shift", "Run"], ["Mouse", "Look and shoot"],
-  ["V", "Third-person view (FPS when aiming)"],
-  ["E", "Pick up, open, revive"], ["R", "Reload"], ["Esc", "Free the mouse"],
+const controlRows = (locale: Locale): [string, StringKey][] => [
+  ["W A S D", "controlsHint"],
+  ["Shift", "controlsHint"],
+  ["V", "cameraTpp"],
+  ["Mouse", "controlsHint"],
+  ["E", "controlsHint"],
+  ["R", "controlsHint"],
 ];
 
 export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
   snap: Snapshot; me: PlayerSnap; code: string; link: string; onStart: () => void; onLeave: () => void;
-  onOpts: (o: { timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack }) => void;
+  onOpts: (o: { timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; locale?: Locale }) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [guideVoiceHint, setGuideVoiceHint] = useState("");
@@ -166,6 +181,12 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
     uiTap();
     onOpts({ bgmTrack });
   };
+  const pickLocale = (locale: Locale) => {
+    if (!isHost) return;
+    uiTap();
+    onOpts({ locale });
+  };
+  const loc = snap.locale ?? "hi";
   const startMatch = () => {
     uiConfirm();
     onStart();
@@ -207,8 +228,25 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
               <span><strong>{twist.title}</strong> — {twist.description}</span>
             </p>
           </article>
+          <article className="lobby-card lobby-card--mission lobby-card--wide">
+            <h2>{LOBBY_MISSION_INTRO.headingHi}</h2>
+            <p className="mission-intro-en">{LOBBY_MISSION_INTRO.headingEn} — {LOBBY_MISSION_INTRO.subHi}</p>
+            <ol className="mission-lobby-steps">
+              {MISSION_STEPS.map((s) => (
+                <li key={s.step}>
+                  <span className="mission-step-num" aria-hidden="true">{s.icon}</span>
+                  <div>
+                    <strong>{s.step}. {s.titleHi}</strong>
+                    <span className="mission-step-en">{s.titleEn}</span>
+                    <p>{s.detailHi}</p>
+                    <p className="mission-step-en">{s.detailEn}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </article>
           <article className="lobby-card lobby-card--job">
-            <h2>The job</h2>
+            <h2>Quick note</h2>
             <ul className="job checklist">
               {lobbyBriefing(snap.rooms).map((line) => <li key={line}><span className="check-icon" aria-hidden="true">☐</span>{line}</li>)}
             </ul>
@@ -247,14 +285,27 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
                 </div>
                 <p className="note subtle">{BGM_LABELS[snap.bgmTrack]}</p>
               </div>
+              <div className="control-group">
+                <h3>{t(loc, "language")}</h3>
+                <div className="toggle-row">
+                  {(["hi", "en"] as Locale[]).map((lang) => (
+                    <button key={lang} type="button" className={`chip${loc === lang ? " on" : ""}`} disabled={!isHost}
+                      onClick={() => pickLocale(lang)}>{LOCALE_LABELS[lang]}</button>
+                  ))}
+                </div>
+                <p className="note subtle">{loc === "hi" ? "Lobby + HUD Hindi/Hinglish. CCTV guide Hindi." : "English HUD. CCTV guide stays Hindi."}</p>
+              </div>
             </div>
             {guideVoiceHint && <p className="note subtle voice-hint">{guideVoiceHint}</p>}
           </article>
           <article className="lobby-card lobby-card--controls">
             <h2>Controls</h2>
             <dl className="controls">
-              {CONTROLS.map(([key, what]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{what}</dd></div>)}
+              {controlRows(loc).slice(0, 6).map(([key], i) => (
+                <div key={`${key}-${i}`}><dt><kbd>{key}</kbd></dt><dd>{i === 2 ? t(loc, "cameraTpp") : i === 0 ? "Move" : i === 1 ? "Run" : i === 3 ? "Look / shoot" : i === 4 ? "Interact" : "Reload"}</dd></div>
+              ))}
             </dl>
+            <p className="note subtle">{t(loc, "controlsHint")}</p>
             <p className="note" title="Hard horror — fewer zombies than before, extra ammo/medkits. Lobby door leads to the courtyard.">
               Hard horror — fairer stock. E at lobby for courtyard. Stairs marked SEEDHI. Headphones recommended.
             </p>
@@ -273,8 +324,8 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
 
 // ---- In game ----
 
-function objective(snap: Snapshot) {
-  return hudObjective(thrillerOf(snap), snap.rooms);
+function objective(snap: Snapshot, visitedCourtyard: boolean) {
+  return missionHudLine(snap, snap.rooms, visitedCourtyard);
 }
 
 /** The line shown next to E, or why nothing will happen yet. */
@@ -306,13 +357,44 @@ function prompt(snap: Snapshot, me: PlayerSnap, use: NonNullable<Hud["use"]>): {
       }
       return { key: true, text: "Hold E at the fuse box" };
     case "exit":
-      if (!snap.power) return { key: false, text: "Sealed until the power is back" };
-      return squadAtExit(snap.players) ? { key: true, text: "Get out" } : { key: false, text: "Wait here for the rest of your squad" };
+      if (!snap.power) return { key: false, text: "Exit band — pehle power on karo (step 4)" };
+      return squadAtExit(snap.players)
+        ? { key: true, text: "E — Building exit (squad ready — niklo!)" }
+        : { key: false, text: "Exit — poori squad lobby door pe bulao" };
     case "street":
-      return { key: true, text: "Step outside — courtyard & street loot" };
+      return { key: true, text: "E — Bahar courtyard (optional loot)" };
     case "enter":
-      return { key: true, text: "Re-enter the building lobby" };
+      return { key: true, text: "E — Building ke andar (lobby)" };
   }
+}
+
+function nearLobbyDoors(me: { x: number; z: number }) {
+  const ds = Math.hypot(me.x - toWorld(STATIONS.street.cell[0]), me.z - toWorld(STATIONS.street.cell[1]));
+  const de = Math.hypot(me.x - toWorld(STATIONS.exit.cell[0]), me.z - toWorld(STATIONS.exit.cell[1]));
+  return { street: ds < 3.4, exit: de < 3.4 };
+}
+
+export function MatchStartOverlay({ snap, dismissed, onDismiss }: {
+  snap: Snapshot; dismissed: boolean; onDismiss: () => void;
+}) {
+  const elapsed = matchElapsedFromSnap(snap);
+  if (!matchOverlayVisible(elapsed, dismissed)) return null;
+  return (
+    <div className="mission-overlay" role="dialog" aria-labelledby="mission-overlay-title">
+      <div className="mission-overlay-panel">
+        <h2 id="mission-overlay-title">{MATCH_START_OVERLAY.titleHi}</h2>
+        <p className="mission-overlay-en">{MATCH_START_OVERLAY.titleEn}</p>
+        <ul className="mission-overlay-list">
+          {MATCH_START_OVERLAY.bulletsHi.map((b) => (
+            <li key={b}>{b}</li>
+          ))}
+        </ul>
+        <button type="button" className="btn cta wide" onClick={() => { uiConfirm(); onDismiss(); }}>
+          {MATCH_START_OVERLAY.dismissHi}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
@@ -324,12 +406,33 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
   const gun = WEAPONS[me.weapon];
   const low = me.status === "up" && me.hp <= 35;
   const tip = hud.use && me.status === "up" ? prompt(snap, me, hud.use) : null;
-  const pulseTip = tip?.key ? tip.text : objective(snap);
+  const [visitedCourtyard, setVisitedCourtyard] = useState(false);
+  const [checklistOpen, setChecklistOpen] = useState(false);
+  useEffect(() => {
+    if (me.f === STREET_F) setVisitedCourtyard(true);
+  }, [me.f]);
+  const mission = missionStepState(snap, { visitedCourtyard });
+  const activeStep = MISSION_STEPS[mission.current - 1];
+  const pulseTip = tip?.key ? tip.text : objective(snap, visitedCourtyard);
   const nextFloor = nextTokenFloor(snap);
   const [focusRoom, setFocusRoom] = useState<number | null>(null);
   const elapsed = MATCH_SECONDS - snap.timer;
+  const doors = me.f === 0 ? nearLobbyDoors(me) : { street: false, exit: false };
+  const loc = snap.locale ?? "hi";
+  const minimapRef = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      drawMinimap(minimapRef.current, snap, me);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [snap, me]);
+  const cover = me.status === "up" ? Math.min(1, me.hp / MAX_HP) : 0;
+  const outbreak = hud.outbreakLevel ?? 0;
   return (
-    <div className={`hud${snap.timeOfDay === "night" ? " night" : " day"}`}>
+    <div className={`hud gta-hud${snap.timeOfDay === "night" ? " night" : " day"}`}>
       {snap.timeOfDay === "night" && <div className="haunt-vignette" aria-hidden="true" />}
       {guideLine && (
         <div className="cctv-feed" role="status" aria-live="polite">
@@ -345,7 +448,7 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
       {hud.hurtAt > 0 && <div className="hurt" key={`hurt${hud.hurtAt}`} />}
       {hud.doorAt > 0 && <div className="through" key={`door${hud.doorAt}`} />}
 
-      {me.status === "up" && (
+      {me.status === "up" && (!hud.thirdPerson || hud.aiming) && (
         <div className={`crosshair${hud.aiming ? " ads" : ""}`} aria-hidden="true">
           <i /><i /><i /><i />
           {hud.hitAt > 0 && <b key={hud.hitAt} className={hud.headshot ? "head" : ""} />}
@@ -376,10 +479,33 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
       )}
       <div className="task">
         <strong className={snap.timer <= 60 ? "late" : ""}>{clock(snap.timer)}</strong>
+        <button
+          type="button"
+          className={`current-step mission-current${checklistOpen ? " open" : ""}`}
+          onClick={() => { uiTap(); setChecklistOpen((o) => !o); }}
+          title="Mission checklist — click to expand"
+        >
+          <span className="step-badge" aria-hidden="true">{activeStep.icon}</span>
+          <span className="step-label">
+            <small>{t(loc, "currentStep")} {mission.current}/{MISSION_STEPS.length}</small>
+            <strong className="pulse-step mission-subtitle">{loc === "hi" ? activeStep.titleHi : activeStep.titleEn}</strong>
+            <span className="step-en">{activeStep.titleEn}</span>
+          </span>
+        </button>
         <p className={`objective-line${tip?.key ? " pulse-next" : ""}`} title={pulseTip}>
           <span className="objective-icon" aria-hidden="true">◎</span>
-          {objective(snap)}
+          {objective(snap, visitedCourtyard)}
         </p>
+        {checklistOpen && (
+          <ol className="mission-steps-hud" aria-label="Mission steps">
+            {MISSION_STEPS.map((s, i) => (
+              <li key={s.step} className={mission.statuses[i]}>
+                <span aria-hidden="true">{mission.statuses[i] === "done" ? "✓" : s.icon}</span>
+                <span>{s.titleHi}</span>
+              </li>
+            ))}
+          </ol>
+        )}
         <ol aria-label="Rooms to clear" className="room-tokens checklist-hud">
           {Array.from({ length: FLOORS }, (_, f) => f > 0 && (
             <li key={zone(snap, f).name}
@@ -418,16 +544,41 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
       </ul>
 
       {elapsed < 14 && (
-        <p className="hint">
-          <kbd>W A S D</kbd> move <kbd>Shift</kbd> run <kbd>LMB</kbd> shoot <kbd>RMB</kbd> aim <kbd>E</kbd> interact <kbd>R</kbd> reload
-        </p>
+        <p className="hint">{t(loc, "controlsHint")}</p>
+      )}
+
+      <canvas ref={minimapRef} className="minimap" width={132} height={132} aria-label={t(loc, "minimap")} />
+
+      <div className="outbreak-meter" aria-live="polite">
+        <span className="outbreak-label">{t(loc, "outbreakLevel")}</span>
+        <ol className="outbreak-stars">
+          {Array.from({ length: 5 }, (_, i) => (
+            <li key={i} className={i < outbreak ? "lit" : ""} aria-hidden="true" />
+          ))}
+        </ol>
+      </div>
+
+      {hud.thirdPerson && !hud.aiming && (
+        <p className="cam-mode">{t(loc, "cameraTpp")} · <span>{t(loc, "cameraFps")}</span></p>
       )}
 
       {tip && (
         <div className="prompt">
           <p>{tip.key && <kbd>E</kbd>} {tip.text}</p>
+          {me.f === 0 && doors.street && doors.exit && hud.use?.kind === "station" && (
+            <p className="door-hint">
+              {doors.street && <span><kbd>E</kbd> Bahar courtyard (loot)</span>}
+              {doors.exit && (
+                <span>
+                  <kbd>E</kbd> Exit {snap.power ? (squadAtExit(snap.players) ? "— niklo!" : "— squad bulao") : "— power chahiye"}
+                </span>
+              )}
+            </p>
+          )}
           {mate && <Bar value={mate.revive} className="green" />}
-          {tip.text.includes("restore power") && snap.fuseProgress > 0 && <Bar value={snap.fuseProgress} className="green" />}
+          {(tip.text.includes("power") || tip.text.includes("Power")) && snap.fuseProgress > 0 && (
+            <Bar value={snap.fuseProgress} className="green" />
+          )}
         </div>
       )}
       {me.status === "down" && (
@@ -444,9 +595,15 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
         </div>
       )}
 
-      <div className={`vitals ${low ? "low" : ""}`}>
-        <span className="number">{me.hp}</span>
-        <div><span>Health</span><Bar value={me.hp / MAX_HP} /></div>
+      <div className={`gta-vitals ${low ? "low" : ""}`}>
+        <div className="gta-bar-block">
+          <span className="gta-stat-label">{t(loc, "health")}</span>
+          <span className="gta-bar health"><i style={{ transform: `scaleX(${me.hp / MAX_HP})` }} /></span>
+        </div>
+        <div className="gta-bar-block">
+          <span className="gta-stat-label">{t(loc, "armourStyle")}</span>
+          <span className="gta-bar cover"><i style={{ transform: `scaleX(${cover})` }} /></span>
+        </div>
       </div>
       <div className="arsenal">
         <p className="ammo">
@@ -463,8 +620,8 @@ export function Paused({ onResume, onLeave }: { onResume: () => void; onLeave: (
   return (
     <div className="paused">
       <button className="resume" onClick={onResume} autoFocus>
-        <strong>Click to play</strong>
-        <span>The game keeps running while you&apos;re here.</span>
+        <strong>{t("hi", "clickToPlay")}</strong>
+        <span>{t("hi", "gameKeepsRunning")}</span>
       </button>
       <button className="link" onClick={onLeave}>Leave the game</button>
     </div>
@@ -491,6 +648,7 @@ export function Results({ snap, me, onStart, onLeave }: {
     <main className={`screen over ${snap.result === "escaped" ? "won" : ""}`}>
       <div className="panel">
         <h1>{copy?.headline ?? fallbackTitle}</h1>
+        <p className="results-hi" role="status">{resultsMissionHi(snap.result, snap.result === "escaped")}</p>
         <p className="reached">
           {copy?.detail ?? fallbackLine} Rooms cleared: <b>{snap.cards.length} of {CARDS}</b>.
           {snap.result === "escaped" && <> Time to spare: <b>{clock(snap.timer)}</b>.</>}

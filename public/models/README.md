@@ -1,16 +1,17 @@
 # Character models (GLB)
 
-Bundled defaults (Khronos glTF Sample Models):
+| File | Default | Use |
+|------|---------|-----|
+| `player.glb` | three.js **Soldier** | You, teammates, third-person body (`V`) |
+| `zombie.glb` | three.js **Xbot** (tinted per zombie type) | All zombies |
 
-| File | Use | License |
-|------|-----|---------|
-| `player.glb` | Teammates + local third-person body | [Khronos glTF Sample Models](https://github.com/KhronosGroup/glTF-Sample-Models) — see `public/assets/LICENSE.txt` |
-| `zombie.glb` | Zombies (tinted per kind) | same |
+Licenses: `public/assets/LICENSE.txt`.
 
-Replace with **CC0** packs for a more on-theme look (same filenames):
+## Swap for CC0 (optional)
 
-1. **Quaternius** — [Ultimate Animated Characters](https://quaternius.com/packs/ultimateanimatedcharacters.html) or zombie/monster packs (CC0). Export GLB with walk/run/death clips.
-2. **Kenney** — [Animated Characters](https://kenney.nl/assets/animated-characters-1) (CC0).
-3. **Mixamo** — not CC0; only use if you accept Adobe’s terms and keep attribution off shipped builds.
+1. [Quaternius — Ultimate Animated Characters](https://quaternius.com/packs/ultimateanimatedcharacters.html) or monster packs (CC0)
+2. [Kenney — Animated Characters](https://kenney.nl/assets/animated-characters-1) (CC0)
 
-Drop-in: overwrite `player.glb` and `zombie.glb` here, then refresh. If a file is missing or fails to load, the game uses blocky procedural meshes (`client/zombieMesh.ts` / box mates in `client/characters.ts`).
+Export **GLB** with **idle / walk / run** (death optional). Overwrite these two files, keep the same names, restart the server.
+
+If loading fails, the game falls back to blocky procedural meshes and logs once in the browser console.

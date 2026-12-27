@@ -1,0 +1,20 @@
+/** HUD shape from the 3D client — kept separate so UI does not import Three.js. */
+export interface Hud {
+  ammo: number;
+  reloading: boolean;
+  locked: boolean;
+  hurtAt: number;
+  hitAt: number;
+  headshot: boolean;
+  aiming: boolean;
+  /** What E would do right now. */
+  use: import("../shared/game").Use | null;
+  /** When you last went through a door, for the fade to black. */
+  doorAt: number;
+  /** 0–5 GTA-style threat meter from noise and nearby zombies. */
+  outbreakLevel: number;
+  /** True when over-shoulder camera is active (not aiming). */
+  thirdPerson: boolean;
+}
+
+export const PLAYER_COLORS = ["#38bdf8", "#f472b6", "#facc15", "#a78bfa", "#fb923c", "#4ade80"] as const;

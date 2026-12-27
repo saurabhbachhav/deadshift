@@ -3,10 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AREA } from "../shared/area";
 import type { BgmTrack, ClientMsg, ServerMsg, Snapshot, TimeOfDay, ZombieKind } from "../shared/game";
-import { Game, Hud } from "./engine";
-import { DEFAULT_BGM_TRACK, DEFAULT_TIME_OF_DAY } from "../shared/settings";
+import { preloadCharacterModels } from "./characters";
+import { Game } from "./engine";
+import type { Hud } from "./hudTypes";
+import { normalizeSnapshot } from "./snapshot";
+import { DEFAULT_BGM_TRACK, DEFAULT_LOCALE, DEFAULT_TIME_OF_DAY, type Locale } from "../shared/settings";
 import { applyBgmFromSnap, startSadMusic, stopSadMusic } from "./sound";
-import { Home, HudView, Lobby, Lost, Paused, Results } from "./ui";
+import { Home, HudView, Lobby, Lost, MatchStartOverlay, Paused, Results } from "./ui";
 
 export interface Kill { key: number; name: string; kind: ZombieKind }
 interface Session { id: string; code: string }
@@ -23,6 +26,7 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
   const [lost, setLost] = useState(false);
   const [storyLine, setStoryLine] = useState<{ text: string; speaker?: string } | null>(null);
   const [guideLine, setGuideLine] = useState<{ text: string; speaker?: string } | null>(null);
+  const [missionOverlayDismissed, setMissionOverlayDismissed] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const game = useRef<Game | null>(null);
   const socket = useRef<WebSocket | null>(null);
@@ -43,6 +47,7 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
     setKills([]);
     setStoryLine(null);
     setGuideLine(null);
+    setMissionOverlayDismissed(false);
     setLost(false);
     setBusy(false);
   }, []);
@@ -80,7 +85,12 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
     ws.onmessage = (e) => {
       if (socket.current !== ws) return;
       silent = 0;
-      const m = JSON.parse(e.data) as ServerMsg;
+      let m: ServerMsg;
+      try {
+        m = JSON.parse(String(e.data)) as ServerMsg;
+      } catch {
+        return;
+      }
       switch (m.t) {
         case "error":
           reset();
@@ -99,7 +109,7 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
           break;
         }
         case "snap":
-          setSnap(m);
+          setSnap(normalizeSnapshot(m));
           break;
       }
       game.current?.receive(m);
@@ -109,19 +119,26 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
   const id = session?.id;
   useEffect(() => {
     if (!id || !canvas.current) return;
-    let g: Game;
-    try {
-      g = new Game(canvas.current, id, send, setHud, setStoryLine, setGuideLine);
-    } catch (e) {
-      console.error(e);
-      reset();
-      setError("This browser couldn't start the 3D view. Try the latest Chrome or Edge with hardware acceleration on.");
-      return;
-    }
-    game.current = g;
+    let g: Game | null = null;
+    let cancelled = false;
+    void (async () => {
+      try {
+        await preloadCharacterModels();
+        if (cancelled || !canvas.current) return;
+        g = new Game(canvas.current, id, send, setHud, setStoryLine, setGuideLine);
+        game.current = g;
+      } catch (e) {
+        console.error(e);
+        if (!cancelled) {
+          reset();
+          setError("This browser couldn't start the 3D view. Try the latest Chrome or Edge with hardware acceleration on.");
+        }
+      }
+    })();
     return () => {
+      cancelled = true;
+      if (g) g.dispose();
       game.current = null;
-      g.dispose();
     };
   }, [id, send, reset]);
 
@@ -139,14 +156,16 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
   if (!session) return <Home invite={invite} error={error} busy={busy} onJoin={join} />;
 
   const start = () => {
+    setMissionOverlayDismissed(false);
     send({
       t: "start",
       timeOfDay: snap?.timeOfDay ?? DEFAULT_TIME_OF_DAY,
       bgmTrack: snap?.bgmTrack ?? DEFAULT_BGM_TRACK,
+      locale: snap?.locale ?? DEFAULT_LOCALE,
     });
     game.current?.lock();
   };
-  const setOpts = (o: { timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack }) => {
+  const setOpts = (o: { timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; locale?: Locale }) => {
     send({ t: "opts", ...o });
   };
   const link = `${shareOrigin ?? (typeof location === "undefined" ? "" : location.origin)}/?room=${session.code}`;
@@ -168,7 +187,14 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
           )}
           {snap.phase === "over" && <Results snap={snap} me={me} onStart={start} onLeave={home} />}
           {playing && hud && (
-            <HudView snap={snap} me={me} hud={hud} kills={kills} storyLine={storyLine} guideLine={guideLine} />
+            <>
+              <MatchStartOverlay
+                snap={snap}
+                dismissed={missionOverlayDismissed}
+                onDismiss={() => setMissionOverlayDismissed(true)}
+              />
+              <HudView snap={snap} me={me} hud={hud} kills={kills} storyLine={storyLine} guideLine={guideLine} />
+            </>
           )}
           {playing && hud && !hud.locked && <Paused onResume={() => game.current?.lock()} onLeave={home} />}
         </>

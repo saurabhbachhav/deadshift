@@ -31,26 +31,20 @@ import {
 import { HauntFx, addBloodDecal } from "./hauntFx";
 import { SecurityGuide } from "./securityGuide";
 import { GfxPost, type GfxQuality } from "./postprocess";
-
-export interface Hud {
-  ammo: number; reloading: boolean; locked: boolean; hurtAt: number;
-  hitAt: number; headshot: boolean; aiming: boolean;
-  /** What E would do right now. */
-  use: Use | null;
-  /** When you last went through a door, for the fade to black. */
-  doorAt: number;
-}
+import { PLAYER_COLORS, type Hud } from "./hudTypes";
 
 const WALK = 5;
 const BASE_SPRINT = 7.5;
 const BASE_TORCH = 75;
 const BASE_TORCH_RANGE = 30;
 const BASE_FOG = 0.05;
-export const PLAYER_COLORS = ["#38bdf8", "#f472b6", "#facc15", "#a78bfa", "#fb923c", "#4ade80"];
+export type { Hud } from "./hudTypes";
 type Actor = MateActor;
 
-const TPP_DISTANCE = 2.85;
-const TPP_HEIGHT = 0.5;
+const TPP_DISTANCE = 3.5;
+const TPP_HEIGHT = 1.55;
+const TPP_COLLISION = 0.45;
+const BASE_FOV = 68;
 
 const box = new THREE.BoxGeometry(1, 1, 1);
 function part(parent: THREE.Object3D, mat: THREE.Material, size: number[], pos: number[]) {
@@ -63,7 +57,7 @@ function part(parent: THREE.Object3D, mat: THREE.Material, size: number[], pos: 
 
 export class Game {
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(78, 1, 0.05, 600);
+  private camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.05, 600);
   private renderer: THREE.WebGLRenderer;
   private world: World;
   private fx: Effects;
@@ -81,7 +75,10 @@ export class Game {
   private lastFloor = 0;
   private mates = new Map<string, Actor>();
   private localBody: Actor | null = null;
-  private thirdPerson = false;
+  private thirdPerson = true;
+  private camFov = BASE_FOV;
+  private outbreakNoise = 0;
+  private tppRay = new THREE.Raycaster();
   private corpses: { actor: Actor | ZombieActor; since: number }[] = [];
   private vm!: ViewModel;
   private torch = new THREE.SpotLight(0xffeccb, 0, 32, 0.48, 0.68, 2);
@@ -119,7 +116,7 @@ export class Game {
   private frame = 0;
   private last = performance.now();
   private frameMs = 16;
-  private pixelRatio = Math.min(devicePixelRatio, 1.5);
+  private pixelRatio = Math.min(typeof window !== "undefined" ? window.devicePixelRatio : 1, 1.5);
   private nextQualityCheck = performance.now() + 4000;
   private cleanup = new AbortController();
   private stopAmbience: () => void;
@@ -151,6 +148,7 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.hud = {
       ammo: this.mag, reloading: false, locked: false, hurtAt: 0, hitAt: 0, headshot: false, aiming: false, use: null, doorAt: 0,
+      outbreakLevel: 0, thirdPerson: true,
     };
     this.camera.rotation.order = "YXZ";
     this.scene.fog = new THREE.FogExp2(DARK, 0.05);
@@ -573,7 +571,7 @@ export class Game {
     for (const p of others) {
       const a = this.mates.get(p.id)!;
       const down = p.status === "down";
-      a.tyaw = p.yaw + Math.PI;
+      a.tyaw = p.yaw;
       a.group.visible = p.status !== "dead";
       a.group.rotation.x = down ? -Math.PI / 2 : 0;
       a.group.position.y = down ? 0.25 : 0;
@@ -641,7 +639,10 @@ export class Game {
       if (e.repeat) return;
       this.keys.add(e.code);
       if (e.code === "KeyR") this.reload();
-      if (e.code === "KeyV") this.thirdPerson = !this.thirdPerson;
+      if (e.code === "KeyV") {
+        this.thirdPerson = !this.thirdPerson;
+        this.setHud({ thirdPerson: this.thirdPerson && !this.aiming });
+      }
       if (e.code === "KeyE") this.send({ t: "use", on: true });
     }, { signal });
     addEventListener("keyup", (e) => {
@@ -697,6 +698,7 @@ export class Game {
       return this.reload();
     }
     this.lastShot = now;
+    this.outbreakNoise = Math.min(12, this.outbreakNoise + 1.2);
     this.mag--;
     const ads = this.vm.adsAmount();
     this.recoil = Math.min(0.13, this.recoil + (this.weapon === "shotgun" ? 0.11 : 0.045) * (1 - ads * 0.35));
@@ -747,6 +749,7 @@ export class Game {
     const now = performance.now();
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
+    this.outbreakNoise = Math.max(0, this.outbreakNoise - dt * 0.55);
     this.movePlayer(dt);
     if (this.firing && WEAPONS[this.weapon].auto) this.tryShoot();
     this.updateUse();
@@ -759,6 +762,7 @@ export class Game {
     this.updateSound(now);
   const me = this.me;
     if (this.snap && me) {
+      if (me.f === STREET_F) this.guide.setVisitedCourtyard(true);
       this.guide.tick(this.snap, me, `${this.snap.cards.length}:${this.snap.hasFloor5Artifact}:${this.snap.power}`, (line) => {
         this.onGuide?.(line);
         if (line?.text) this.guideVoice.speak(line.text, { whisper: line.whisper });
@@ -769,7 +773,13 @@ export class Game {
       this.lastSend = now;
       this.send({ t: "move", f: this.f, x: this.x, z: this.z, yaw: this.yaw });
     }
-    this.setHud({ ammo: this.mag, reloading: this.me?.reloading ?? false, aiming: this.aiming });
+    const nearZ = (this.snap?.zombies ?? []).filter((z) => z.f === this.f && Math.hypot(z.x - this.x, z.z - this.z) < 22).length;
+    const hpStress = this.me?.status === "up" ? (MAX_HP - this.me.hp) / MAX_HP : 0.5;
+    const outbreakLevel = Math.min(5, Math.max(0, Math.round(this.outbreakNoise * 0.35 + nearZ * 0.45 + hpStress * 2)));
+    const useTpp = this.thirdPerson && !this.aiming && this.me?.status === "up";
+    this.setHud({
+      ammo: this.mag, reloading: this.me?.reloading ?? false, aiming: this.aiming, outbreakLevel, thirdPerson: useTpp,
+    });
     this.adjustQuality(dt, now);
     this.gfx.render(now);
   };
@@ -812,30 +822,49 @@ export class Game {
 
   private placeCamera(now: number) {
     const status = this.me?.status;
+    const localMoving = this.keys.has("KeyW") || this.keys.has("KeyS") || this.keys.has("KeyA") || this.keys.has("KeyD");
+    const sprinting = localMoving && this.keys.has("ShiftLeft");
     if (!this.playing) {
-      // Slow turn of the head behind the lobby and results screens.
       this.camera.position.set(9.5, 1.7, 26);
       this.camera.rotation.set(-0.03, -0.55 + Math.sin(now * 0.00012) * 0.5, 0);
       return;
     }
-    // Dead players watch from above a standing teammate.
     const watch = status === "dead" ? this.snap?.players.find((p) => p.status === "up") : undefined;
     const mate = watch && this.mates.get(watch.id);
-    const bob = Math.sin(this.stride * 2) * 0.025;
+    const gtaBob = Math.sin(this.stride * 2) * (sprinting ? 0.055 : 0.03);
     const tpp = this.thirdPerson && !this.aiming && status === "up" && !watch;
-    if (mate) this.camera.position.set(mate.group.position.x, 2.7, mate.group.position.z);
-    else if (tpp) {
-      this.camera.position.set(
-        this.x + Math.sin(this.yaw) * TPP_DISTANCE,
-        EYE + TPP_HEIGHT + bob,
-        this.z + Math.cos(this.yaw) * TPP_DISTANCE,
-      );
-    } else this.camera.position.set(this.x, status === "up" ? EYE + bob : 0.5, this.z);
+    const targetFov = BASE_FOV + (sprinting ? 5 : 0) - (this.aiming ? 7 : 0) + (tpp ? 2 : 0);
+    this.camFov += (targetFov - this.camFov) * 0.12;
+    this.camera.fov = this.camFov;
+    this.camera.updateProjectionMatrix();
+
+    if (mate) {
+      this.camera.position.set(mate.group.position.x, 2.7, mate.group.position.z);
+    } else if (tpp) {
+      const camY = TPP_HEIGHT + gtaBob;
+      const backX = this.x - Math.sin(this.yaw) * TPP_DISTANCE;
+      const backZ = this.z - Math.cos(this.yaw) * TPP_DISTANCE;
+      const want = new THREE.Vector3(backX, camY, backZ);
+      const eye = new THREE.Vector3(this.x, 1.35 + gtaBob * 0.5, this.z);
+      const dir = want.clone().sub(eye);
+      const len = dir.length();
+      if (len > 0.01) {
+        dir.normalize();
+        this.tppRay.set(eye, dir);
+        this.tppRay.far = len;
+        const hit = this.tppRay.intersectObjects(this.world.solids, true)[0];
+        if (hit) want.copy(hit.point).addScaledVector(dir, -TPP_COLLISION);
+      }
+      this.camera.position.copy(want);
+    } else {
+      this.camera.position.set(this.x, status === "up" ? EYE + gtaBob * 0.35 : 0.5, this.z);
+    }
     const jolt = this.shake * this.shake * 0.05;
+    const roll = tpp && sprinting ? Math.sin(this.stride * 2) * 0.04 : 0;
     this.camera.rotation.set(
       this.pitch + this.recoil * 0.3 + (Math.random() - 0.5) * jolt,
       this.yaw + (Math.random() - 0.5) * jolt,
-      (status === "down" ? 0.35 : 0) + (Math.random() - 0.5) * jolt,
+      (status === "down" ? 0.35 : 0) + roll + (Math.random() - 0.5) * jolt,
     );
   }
 
@@ -900,7 +929,7 @@ export class Game {
         this.scene.add(this.localBody.group);
       }
       this.localBody.group.position.set(this.x, 0, this.z);
-      this.localBody.group.rotation.y = this.yaw + Math.PI;
+      this.localBody.group.rotation.y = this.yaw;
       this.localBody.group.visible = this.thirdPerson && !this.aiming;
       animateMate(this.localBody, localMoving, localSprint, dt, now);
     } else if (this.localBody) {
