@@ -6,6 +6,10 @@ Browser-based squad horror for 1–6 players on the same Wi‑Fi. No install: cr
 
 Built with **Next.js**, **Three.js**, and a small **WebSocket** game server (long-lived Node process — not Vercel serverless as-is).
 
+**Source:** [github.com/saurabhbachhav/deadshift](https://github.com/saurabhbachhav/deadshift)
+
+**Deploy online (colleagues over the internet):** see **[DEPLOY.md](./DEPLOY.md)** — use **Render** (`render.yaml`) or Docker/Fly. **Do not use Vercel** for the full multiplayer game; Vercel “repo not found” is usually a GitHub account/linking issue, and even with a linked repo, serverless cannot host `/ws`.
+
 ## Quick start
 
 ```bash
@@ -48,6 +52,7 @@ Drop a licensed track at `public/music/sad-bg.mp3` and set `USE_CUSTOM_BGM = tru
 
 ## Docs
 
+- `DEPLOY.md` — GitHub, Vercel limitations, Render/Fly/LAN
 - `GAMEPLAY.md` — player-facing “rooms” vs internal building model
 - `INTEGRATION-thriller.md` — thriller/story wiring notes
 
