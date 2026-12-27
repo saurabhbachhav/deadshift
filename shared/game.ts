@@ -4,8 +4,8 @@ import type { RoleId } from "./roles";
 import type { StoryPhase } from "./thriller";
 import type { TwistId } from "./daily";
 import type { RoomSkin } from "./themes";
-import type { BgmTrack, TimeOfDay } from "./settings";
-export type { BgmTrack, TimeOfDay } from "./settings";
+import type { BgmTrack, Locale, TimeOfDay } from "./settings";
+export type { BgmTrack, Locale, TimeOfDay } from "./settings";
 
 export * from "./building";
 export type { RoleId } from "./roles";
@@ -76,6 +76,8 @@ export interface Snapshot {
   timeOfDay: TimeOfDay;
   /** Background music choice (client resolves rotate). */
   bgmTrack: BgmTrack;
+  /** Room UI language (host sets in lobby). */
+  locale: Locale;
   players: PlayerSnap[]; zombies: ZombieSnap[];
 }
 
@@ -94,8 +96,8 @@ export type ServerMsg =
 
 export type ClientMsg =
   | { t: "join"; name: string; code: string | null }
-  | { t: "start"; timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack }
-  | { t: "opts"; timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack }
+  | { t: "start"; timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; locale?: Locale }
+  | { t: "opts"; timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; locale?: Locale }
   | { t: "move"; f: number; x: number; z: number; yaw: number }
   | { t: "shoot"; yaw: number; pitch: number; hits: { id: number; head: boolean }[] }
   | { t: "reload" }

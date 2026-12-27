@@ -21,7 +21,9 @@ import { ROLES } from "../shared/roles";
 import { lobbyBriefing, ThrillerState, canRestorePower, hudWhisper, resultsCopy } from "../shared/thriller";
 import type { RoomSkin } from "../shared/themes";
 import { ZOMBIE_NAMES } from "../shared/zombieLines";
-import { BGM_LABELS, TIME_LABELS, type BgmTrack, type TimeOfDay } from "../shared/settings";
+import { BGM_LABELS, TIME_LABELS, type BgmTrack, type Locale, type TimeOfDay } from "../shared/settings";
+import { LOCALE_LABELS, t, type StringKey } from "../shared/i18n-hi";
+import { drawMinimap } from "./minimap";
 import type { Kill } from "./App";
 import { Hud, PLAYER_COLORS } from "./hudTypes";
 import { play } from "./sound";
@@ -100,8 +102,8 @@ export function Home({ invite, error, busy, onJoin }: {
       <section className="title">
         <div className="floor-led" aria-hidden="true">☠</div>
         <h1>Deadshift</h1>
-        <p className="tagline">Co-op office horror — 10 minutes to escape.</p>
-        <p>Random horror rooms — tuned tough but fair. Tokens, power, stairs or lift, optional courtyard loot. Escape together in ten minutes.</p>
+        <p className="tagline">{t("hi", "tagline")}</p>
+        <p>{t("hi", "homeBlurb")}</p>
       </section>
       <form className="memo" onSubmit={submit}>
         <h2>Visitor sign-in</h2>
@@ -133,15 +135,18 @@ export function Home({ invite, error, busy, onJoin }: {
 
 // ---- Lobby ----
 
-const CONTROLS: [string, string][] = [
-  ["W A S D", "Move"], ["Shift", "Run"], ["V", "Third-person view"], ["Mouse", "Look and shoot"],
-  ["V", "Third-person view (FPS when aiming)"],
-  ["E", "Pick up, open, revive"], ["R", "Reload"], ["Esc", "Free the mouse"],
+const controlRows = (locale: Locale): [string, StringKey][] => [
+  ["W A S D", "controlsHint"],
+  ["Shift", "controlsHint"],
+  ["V", "cameraTpp"],
+  ["Mouse", "controlsHint"],
+  ["E", "controlsHint"],
+  ["R", "controlsHint"],
 ];
 
 export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
   snap: Snapshot; me: PlayerSnap; code: string; link: string; onStart: () => void; onLeave: () => void;
-  onOpts: (o: { timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack }) => void;
+  onOpts: (o: { timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; locale?: Locale }) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [guideVoiceHint, setGuideVoiceHint] = useState("");
@@ -176,6 +181,12 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
     uiTap();
     onOpts({ bgmTrack });
   };
+  const pickLocale = (locale: Locale) => {
+    if (!isHost) return;
+    uiTap();
+    onOpts({ locale });
+  };
+  const loc = snap.locale ?? "hi";
   const startMatch = () => {
     uiConfirm();
     onStart();
@@ -274,14 +285,27 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
                 </div>
                 <p className="note subtle">{BGM_LABELS[snap.bgmTrack]}</p>
               </div>
+              <div className="control-group">
+                <h3>{t(loc, "language")}</h3>
+                <div className="toggle-row">
+                  {(["hi", "en"] as Locale[]).map((lang) => (
+                    <button key={lang} type="button" className={`chip${loc === lang ? " on" : ""}`} disabled={!isHost}
+                      onClick={() => pickLocale(lang)}>{LOCALE_LABELS[lang]}</button>
+                  ))}
+                </div>
+                <p className="note subtle">{loc === "hi" ? "Lobby + HUD Hindi/Hinglish. CCTV guide Hindi." : "English HUD. CCTV guide stays Hindi."}</p>
+              </div>
             </div>
             {guideVoiceHint && <p className="note subtle voice-hint">{guideVoiceHint}</p>}
           </article>
           <article className="lobby-card lobby-card--controls">
             <h2>Controls</h2>
             <dl className="controls">
-              {CONTROLS.map(([key, what]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{what}</dd></div>)}
+              {controlRows(loc).slice(0, 6).map(([key], i) => (
+                <div key={`${key}-${i}`}><dt><kbd>{key}</kbd></dt><dd>{i === 2 ? t(loc, "cameraTpp") : i === 0 ? "Move" : i === 1 ? "Run" : i === 3 ? "Look / shoot" : i === 4 ? "Interact" : "Reload"}</dd></div>
+              ))}
             </dl>
+            <p className="note subtle">{t(loc, "controlsHint")}</p>
             <p className="note" title="Hard horror — fewer zombies than before, extra ammo/medkits. Lobby door leads to the courtyard.">
               Hard horror — fairer stock. E at lobby for courtyard. Stairs marked SEEDHI. Headphones recommended.
             </p>
@@ -394,8 +418,21 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
   const [focusRoom, setFocusRoom] = useState<number | null>(null);
   const elapsed = MATCH_SECONDS - snap.timer;
   const doors = me.f === 0 ? nearLobbyDoors(me) : { street: false, exit: false };
+  const loc = snap.locale ?? "hi";
+  const minimapRef = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      drawMinimap(minimapRef.current, snap, me);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [snap, me]);
+  const cover = me.status === "up" ? Math.min(1, me.hp / MAX_HP) : 0;
+  const outbreak = hud.outbreakLevel ?? 0;
   return (
-    <div className={`hud${snap.timeOfDay === "night" ? " night" : " day"}`}>
+    <div className={`hud gta-hud${snap.timeOfDay === "night" ? " night" : " day"}`}>
       {snap.timeOfDay === "night" && <div className="haunt-vignette" aria-hidden="true" />}
       {guideLine && (
         <div className="cctv-feed" role="status" aria-live="polite">
@@ -411,7 +448,7 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
       {hud.hurtAt > 0 && <div className="hurt" key={`hurt${hud.hurtAt}`} />}
       {hud.doorAt > 0 && <div className="through" key={`door${hud.doorAt}`} />}
 
-      {me.status === "up" && (
+      {me.status === "up" && (!hud.thirdPerson || hud.aiming) && (
         <div className={`crosshair${hud.aiming ? " ads" : ""}`} aria-hidden="true">
           <i /><i /><i /><i />
           {hud.hitAt > 0 && <b key={hud.hitAt} className={hud.headshot ? "head" : ""} />}
@@ -450,8 +487,8 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
         >
           <span className="step-badge" aria-hidden="true">{activeStep.icon}</span>
           <span className="step-label">
-            <small>CURRENT STEP {mission.current}/{MISSION_STEPS.length}</small>
-            <strong className="pulse-step">{activeStep.titleHi}</strong>
+            <small>{t(loc, "currentStep")} {mission.current}/{MISSION_STEPS.length}</small>
+            <strong className="pulse-step mission-subtitle">{loc === "hi" ? activeStep.titleHi : activeStep.titleEn}</strong>
             <span className="step-en">{activeStep.titleEn}</span>
           </span>
         </button>
@@ -507,9 +544,22 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
       </ul>
 
       {elapsed < 14 && (
-        <p className="hint">
-          <kbd>W A S D</kbd> move <kbd>Shift</kbd> run <kbd>V</kbd> third person <kbd>LMB</kbd> shoot <kbd>RMB</kbd> aim <kbd>E</kbd> interact <kbd>R</kbd> reload
-        </p>
+        <p className="hint">{t(loc, "controlsHint")}</p>
+      )}
+
+      <canvas ref={minimapRef} className="minimap" width={132} height={132} aria-label={t(loc, "minimap")} />
+
+      <div className="outbreak-meter" aria-live="polite">
+        <span className="outbreak-label">{t(loc, "outbreakLevel")}</span>
+        <ol className="outbreak-stars">
+          {Array.from({ length: 5 }, (_, i) => (
+            <li key={i} className={i < outbreak ? "lit" : ""} aria-hidden="true" />
+          ))}
+        </ol>
+      </div>
+
+      {hud.thirdPerson && !hud.aiming && (
+        <p className="cam-mode">{t(loc, "cameraTpp")} · <span>{t(loc, "cameraFps")}</span></p>
       )}
 
       {tip && (
@@ -545,9 +595,15 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
         </div>
       )}
 
-      <div className={`vitals ${low ? "low" : ""}`}>
-        <span className="number">{me.hp}</span>
-        <div><span>Health</span><Bar value={me.hp / MAX_HP} /></div>
+      <div className={`gta-vitals ${low ? "low" : ""}`}>
+        <div className="gta-bar-block">
+          <span className="gta-stat-label">{t(loc, "health")}</span>
+          <span className="gta-bar health"><i style={{ transform: `scaleX(${me.hp / MAX_HP})` }} /></span>
+        </div>
+        <div className="gta-bar-block">
+          <span className="gta-stat-label">{t(loc, "armourStyle")}</span>
+          <span className="gta-bar cover"><i style={{ transform: `scaleX(${cover})` }} /></span>
+        </div>
       </div>
       <div className="arsenal">
         <p className="ammo">
@@ -564,8 +620,8 @@ export function Paused({ onResume, onLeave }: { onResume: () => void; onLeave: (
   return (
     <div className="paused">
       <button className="resume" onClick={onResume} autoFocus>
-        <strong>Click to play</strong>
-        <span>The game keeps running while you&apos;re here.</span>
+        <strong>{t("hi", "clickToPlay")}</strong>
+        <span>{t("hi", "gameKeepsRunning")}</span>
       </button>
       <button className="link" onClick={onLeave}>Leave the game</button>
     </div>

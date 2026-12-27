@@ -102,6 +102,25 @@ function prepareSkinned(group: THREE.Object3D) {
   });
 }
 
+/** PBR touch-up for Soldier/Xbot GLBs — keeps Mixamo defaults readable at night. */
+function polishHumanMaterials(group: THREE.Object3D, zombie = false) {
+  group.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const name = o.name.toLowerCase();
+    const mats = [o.material].flat();
+    for (const m of mats) {
+      if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+      m.roughness = THREE.MathUtils.clamp(m.roughness + (zombie ? 0.12 : 0.08), 0.52, 0.92);
+      m.metalness = Math.min(m.metalness, zombie ? 0.08 : 0.14);
+      if (zombie && (name.includes("eye") || name.includes("pupil") || name.includes("iris"))) {
+        m.emissive = new THREE.Color(0xff2a18);
+        m.emissiveIntensity = 1.1;
+        m.color.multiplyScalar(0.35);
+      }
+    }
+  });
+}
+
 function tintSkinned(group: THREE.Object3D, hex: number, strength = 0.45) {
   const tint = new THREE.Color(hex);
   group.traverse((o) => {
@@ -124,14 +143,16 @@ function zombieTint(group: THREE.Object3D, kind: ZombieKind) {
   };
   const p = palette[kind];
   tintSkinned(group, p.color, p.strength);
+  polishHumanMaterials(group, true);
   group.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const mats = [o.material].flat();
     for (const m of mats) {
       if (!(m instanceof THREE.MeshStandardMaterial)) continue;
-      m.emissive = new THREE.Color(p.emissive);
-      m.emissiveIntensity = kind === "stalker" ? 0.15 : 0.08;
-      m.roughness = Math.min(1, m.roughness + 0.15);
+      if (m.emissiveIntensity < 0.4) {
+        m.emissive = new THREE.Color(p.emissive);
+        m.emissiveIntensity = kind === "stalker" ? 0.22 : 0.12;
+      }
     }
   });
   if (kind === "stalker") group.scale.multiplyScalar(1.12);
@@ -178,6 +199,7 @@ export function buildMate(name: string, color: string): MateActor {
     const built = attachGlbRoot(group, playerGltf);
     glb = built.glb;
     tintSkinned(built.root, new THREE.Color(color).getHex(), 0.28);
+    polishHumanMaterials(built.root, false);
     glbMode = true;
   } else {
     const built = buildBoxMate(group, color);

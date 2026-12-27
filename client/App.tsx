@@ -7,7 +7,7 @@ import { preloadCharacterModels } from "./characters";
 import { Game } from "./engine";
 import type { Hud } from "./hudTypes";
 import { normalizeSnapshot } from "./snapshot";
-import { DEFAULT_BGM_TRACK, DEFAULT_TIME_OF_DAY } from "../shared/settings";
+import { DEFAULT_BGM_TRACK, DEFAULT_LOCALE, DEFAULT_TIME_OF_DAY, type Locale } from "../shared/settings";
 import { applyBgmFromSnap, startSadMusic, stopSadMusic } from "./sound";
 import { Home, HudView, Lobby, Lost, MatchStartOverlay, Paused, Results } from "./ui";
 
@@ -161,10 +161,11 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
       t: "start",
       timeOfDay: snap?.timeOfDay ?? DEFAULT_TIME_OF_DAY,
       bgmTrack: snap?.bgmTrack ?? DEFAULT_BGM_TRACK,
+      locale: snap?.locale ?? DEFAULT_LOCALE,
     });
     game.current?.lock();
   };
-  const setOpts = (o: { timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack }) => {
+  const setOpts = (o: { timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; locale?: Locale }) => {
     send({ t: "opts", ...o });
   };
   const link = `${shareOrigin ?? (typeof location === "undefined" ? "" : location.origin)}/?room=${session.code}`;

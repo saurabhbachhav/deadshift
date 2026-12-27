@@ -1,3 +1,7 @@
+import type { Locale } from "./i18n-hi";
+export type { Locale } from "./i18n-hi";
+export { DEFAULT_LOCALE } from "./i18n-hi";
+
 export type TimeOfDay = "day" | "night";
 export type BgmTrack = "a" | "b" | "rotate";
 
