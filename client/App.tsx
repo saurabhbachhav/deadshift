@@ -1,0 +1,168 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AREA } from "../shared/area";
+import type { ClientMsg, ServerMsg, Snapshot, ZombieKind } from "../shared/game";
+import { Game, Hud } from "./engine";
+import { setSadMusicMode, startSadMusic, stopSadMusic } from "./sound";
+import { Home, HudView, Lobby, Lost, Paused, Results } from "./ui";
+
+export interface Kill { key: number; name: string; kind: ZombieKind }
+interface Session { id: string; code: string }
+
+const UNREACHABLE = "We couldn't reach the game. Check your connection and try again.";
+
+export function App({ invite, shareOrigin }: { invite: string; shareOrigin: string | null }) {
+  const [session, setSession] = useState<Session | null>(null);
+  const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [hud, setHud] = useState<Hud | null>(null);
+  const [kills, setKills] = useState<Kill[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [lost, setLost] = useState(false);
+  const [storyLine, setStoryLine] = useState<{ text: string; speaker?: string } | null>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const game = useRef<Game | null>(null);
+  const socket = useRef<WebSocket | null>(null);
+  const name = useRef("");
+
+  const send = useCallback((m: ClientMsg) => {
+    if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(m));
+  }, []);
+
+  const reset = useCallback(() => {
+    const old = socket.current;
+    socket.current = null; // Closing on purpose: the close handler ignores sockets that aren't current.
+    old?.close();
+    stopSadMusic();
+    setSession(null);
+    setSnap(null);
+    setHud(null);
+    setKills([]);
+    setStoryLine(null);
+    setLost(false);
+    setBusy(false);
+  }, []);
+
+  useEffect(() => reset, [reset]);
+
+  const join = useCallback((player: string, code: string | null) => {
+    reset();
+    setError(null);
+    setBusy(true);
+    name.current = player;
+    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+    socket.current = ws;
+    let joined = false;
+    let killKey = 0;
+    // Snapshots arrive constantly, so a few silent checks in a row mean the link is dead.
+    let silent = 0;
+    const watchdog = setInterval(() => {
+      if (++silent < 4) return;
+      ws.close();
+      ended(); // A dead link can take minutes to report its own close.
+    }, 2000);
+    const ended = () => {
+      clearInterval(watchdog);
+      if (socket.current !== ws) return;
+      socket.current = null;
+      setBusy(false);
+      if (joined) {
+        setLost(true);
+        if (document.pointerLockElement) document.exitPointerLock();
+      } else setError(UNREACHABLE);
+    };
+    ws.onopen = () => ws.send(JSON.stringify({ t: "join", name: player, code } satisfies ClientMsg));
+    ws.onclose = ended;
+    ws.onmessage = (e) => {
+      if (socket.current !== ws) return;
+      silent = 0;
+      const m = JSON.parse(e.data) as ServerMsg;
+      switch (m.t) {
+        case "error":
+          reset();
+          setError(m.message);
+          return;
+        case "joined":
+          joined = true;
+          setBusy(false);
+          setSession({ id: m.id, code: m.code });
+          history.replaceState(null, "", `?room=${m.code}`);
+          return;
+        case "kill": {
+          const key = ++killKey;
+          setKills((k) => [...k.slice(-4), { key, name: m.name, kind: m.kind }]);
+          setTimeout(() => setKills((k) => k.filter((x) => x.key !== key)), 4000);
+          break;
+        }
+        case "snap":
+          setSnap(m);
+          break;
+      }
+      game.current?.receive(m);
+    };
+  }, [reset]);
+
+  const id = session?.id;
+  useEffect(() => {
+    if (!id || !canvas.current) return;
+    let g: Game;
+    try {
+      g = new Game(canvas.current, id, send, setHud, setStoryLine);
+    } catch (e) {
+      console.error(e);
+      reset();
+      setError("This browser couldn't start the 3D view. Try the latest Chrome or Edge with hardware acceleration on.");
+      return;
+    }
+    game.current = g;
+    return () => {
+      game.current = null;
+      g.dispose();
+    };
+  }, [id, send, reset]);
+
+  const phase = snap?.phase;
+  useEffect(() => {
+    if (!session || !phase) return;
+    if (phase === "lobby") startSadMusic("lobby");
+    else if (phase === "play") setSadMusicMode("play");
+    else if (phase === "over") setSadMusicMode("lobby");
+  }, [session, phase]);
+
+  const home = () => {
+    reset();
+    history.replaceState(null, "", location.pathname);
+  };
+
+  if (!session) return <Home invite={invite} error={error} busy={busy} onJoin={join} />;
+
+  const start = () => {
+    send({ t: "start" });
+    game.current?.lock();
+  };
+  const link = `${shareOrigin ?? (typeof location === "undefined" ? "" : location.origin)}/?room=${session.code}`;
+  const me = snap?.players.find((p) => p.id === session.id);
+  const playing = snap?.phase === "play";
+
+  return (
+    <>
+      <canvas ref={canvas} className="stage" key={session.id} />
+      <p className="map-credit">Outside: {AREA.name}. Map data © OpenStreetMap contributors</p>
+      {lost ? (
+        <Lost onRejoin={() => join(name.current, session.code)} onHome={home} />
+      ) : !snap || !me ? (
+        <p className="connecting">Entering the building…</p>
+      ) : (
+        <>
+          {snap.phase === "lobby" && (
+            <Lobby snap={snap} me={me} code={session.code} link={link} onStart={start} onLeave={home} />
+          )}
+          {snap.phase === "over" && <Results snap={snap} me={me} onStart={start} onLeave={home} />}
+          {playing && hud && <HudView snap={snap} me={me} hud={hud} kills={kills} storyLine={storyLine} />}
+          {playing && hud && !hud.locked && <Paused onResume={() => game.current?.lock()} onLeave={home} />}
+        </>
+      )}
+    </>
+  );
+}

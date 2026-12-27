@@ -1,0 +1,29 @@
+{
+  "name": "deadshift-game",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "node --import tsx server/index.ts",
+    "build": "next build",
+    "start": "NODE_ENV=production node --import tsx server/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test server/room.test.ts",
+    "map": "node --import tsx scripts/bake-area.ts"
+  },
+  "dependencies": {
+    "next": "^15.5.31",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.188.0",
+    "tsx": "^4.23.16",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "@types/ws": "^8.18.2",
+    "typescript": "^5.9.3"
+  }
+}

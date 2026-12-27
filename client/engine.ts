@@ -1,0 +1,949 @@
+import * as THREE from "three";
+import {
+  COMPANIES, ClientMsg, EYE, Item, MAX_HP, PLAYER_RADIUS, PlayerSnap, STARTS, ServerMsg, Snapshot, Use, WEAPONS,
+  WeaponId, ZOMBIES, ZombieKind, findUse, slide, toWorld,
+} from "../shared/game";
+import { disposeAudio, duckAmbience, play, playScare, setAmbienceStress, startAmbience } from "./sound";
+import { Effects } from "./effects";
+import { DARK, FLOOR_TINTS, buildWorld, World } from "./world";
+import { MONDAY_MORNING, TWISTS, TwistModifiers } from "../shared/daily";
+import { ROLES, RoleId } from "../shared/roles";
+import { TalkerId, pickLine } from "../shared/zombieLines";
+import { Voice } from "./voice";
+import { ScareScheduler } from "./scares";
+import { StoryBeats } from "./storyBeats";
+import { buildPickupStapler } from "./gunMesh";
+import { ViewModel } from "./viewmodel";
+import type { RoomSkin } from "../shared/themes";
+
+export interface Hud {
+  ammo: number; reloading: boolean; locked: boolean; hurtAt: number;
+  hitAt: number; headshot: boolean; aiming: boolean;
+  /** What E would do right now. */
+  use: Use | null;
+  /** When you last went through a door, for the fade to black. */
+  doorAt: number;
+}
+
+const WALK = 5;
+const BASE_SPRINT = 7.5;
+const BASE_TORCH = 75;
+const BASE_TORCH_RANGE = 30;
+const BASE_FOG = 0.05;
+export const PLAYER_COLORS = ["#38bdf8", "#f472b6", "#facc15", "#a78bfa", "#fb923c", "#4ade80"];
+const LOOK: Record<ZombieKind, { shirt: number; skin: number; tie: number }> = {
+  intern: { shirt: 0xa9b7a2, skin: 0x7fa36b, tie: 0x8c1c1c },
+  runner: { shirt: 0xb5532c, skin: 0x9aa86a, tie: 0x2b2b2b },
+  stalker: { shirt: 0x0c0c0f, skin: 0xd9d4cb, tie: 0x0c0c0f },
+};
+
+interface Actor {
+  group: THREE.Group; legs: THREE.Mesh[]; arms: THREE.Mesh[]; label?: THREE.Sprite;
+  tx: number; tz: number; tyaw: number;
+}
+
+const box = new THREE.BoxGeometry(1, 1, 1);
+function part(parent: THREE.Object3D, mat: THREE.Material, size: number[], pos: number[]) {
+  const mesh = new THREE.Mesh(box, mat);
+  mesh.scale.set(size[0], size[1], size[2]);
+  mesh.position.set(pos[0], pos[1], pos[2]);
+  parent.add(mesh);
+  return mesh;
+}
+
+export class Game {
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(78, 1, 0.05, 600);
+  private renderer: THREE.WebGLRenderer;
+  private world: World;
+  private fx: Effects;
+  private materials = new Map<number, THREE.MeshLambertMaterial>();
+  private eyes = new THREE.MeshBasicMaterial({ color: 0xff3010, fog: false });
+  private haloGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  private shadowGeo = new THREE.CircleGeometry(0.5, 16).rotateX(-Math.PI / 2);
+  private shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false });
+  private zombies = new Map<number, Actor>();
+  private mates = new Map<string, Actor>();
+  private corpses: { actor: Actor; since: number }[] = [];
+  private vm!: ViewModel;
+  private torch = new THREE.SpotLight(0xffeccb, 0, 32, 0.48, 0.68, 2);
+  private mateLight = new THREE.PointLight(0xffe2b8, 0, 7);
+  private dangerRim = new THREE.PointLight(0xff2200, 0, 2.8, 2);
+  private items: Item[] = [];
+  private pickups = new Map<number, THREE.Group>();
+  private haloMat = new Map<string, THREE.MeshBasicMaterial>();
+  private haloMap = flareTexture();
+  private f = 0;
+  private torchDipUntil = 0;
+  private nextStep = 0;
+  private nextCreak = 0;
+  private useKey = "";
+  private keys = new Set<string>();
+  private aiming = false;
+  private mouseX = 0;
+  private mouseY = 0;
+  private snap: Snapshot | null = null;
+  private x = toWorld(STARTS[0][0]);
+  private z = toWorld(STARTS[0][1]);
+  private yaw = 0;
+  private pitch = 0;
+  private recoil = 0;
+  private shake = 0;
+  private stride = 0;
+  private firing = false;
+  private lastShot = 0;
+  private lastSend = 0;
+  private nextGrowl = 0;
+  private nextBeat = 0;
+  private mag = WEAPONS.pistol.mag;
+  private weapon: WeaponId = "pistol";
+  private reloadFrom = 0;
+  private frame = 0;
+  private last = performance.now();
+  private frameMs = 16;
+  private pixelRatio = Math.min(devicePixelRatio, 1.5);
+  private nextQualityCheck = performance.now() + 4000;
+  private cleanup = new AbortController();
+  private stopAmbience: () => void;
+  private hud: Hud;
+  private voice = new Voice();
+  private story = new StoryBeats();
+  private scares!: ScareScheduler;
+  private twist: TwistModifiers = TWISTS[0].modifiers;
+  private lightsOff = false;
+  private lastZombieLine = "";
+  private nextZombieVoice = 0;
+  private playingSince = 0;
+  private roomSkins: RoomSkin[] = [];
+
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private myId: string,
+    private send: (m: ClientMsg) => void,
+    private onHud: (h: Hud) => void,
+    private onSubtitle?: (line: { text: string; speaker?: string } | null) => void,
+  ) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.25;
+    this.renderer.shadowMap.enabled = true;
+    this.hud = {
+      ammo: this.mag, reloading: false, locked: false, hurtAt: 0, hitAt: 0, headshot: false, aiming: false, use: null, doorAt: 0,
+    };
+    this.camera.rotation.order = "YXZ";
+    this.scene.fog = new THREE.FogExp2(DARK, 0.05);
+    this.world = buildWorld(this.scene, (f) =>
+      this.roomSkins[f] ?? { name: COMPANIES[f].name, tagline: COMPANIES[f].line, accent: COMPANIES[f].accent });
+    this.world.show(0);
+    this.fx = new Effects(this.scene);
+    this.vm = new ViewModel(this.camera, this.haloMap);
+    // Held low and to the side, so everything it lights throws a shadow you can see.
+    this.torch.position.set(0.28, -0.25, 0.1);
+    this.torch.distance = BASE_TORCH_RANGE;
+    this.torch.target.position.set(0, -0.1, -6);
+    this.torch.castShadow = true;
+    this.torch.shadow.mapSize.set(1024, 1024);
+    this.torch.shadow.camera.near = 0.3;
+    this.torch.shadow.bias = -0.002;
+    this.torch.shadow.normalBias = 0.03;
+    this.scene.add(this.mateLight);
+    this.camera.add(this.torch, this.torch.target, this.dangerRim);
+    this.dangerRim.position.set(0.15, -0.05, -0.4);
+    this.scene.add(this.camera);
+    this.stopAmbience = startAmbience();
+    this.scares = new ScareScheduler({
+      scream: () => { this.voice.scream(0.85); playScare("scream"); return true; },
+      lightsCut: () => {
+        this.world.blackout(performance.now() + 5000);
+        this.torchDipUntil = performance.now() + 900;
+        playScare("lightsCut");
+        return true;
+      },
+      lunge: () => {
+        const close = (this.snap?.zombies ?? []).some((z) => z.f === this.f && Math.hypot(z.x - this.x, z.z - this.z) < 8);
+        if (!close) return false;
+        playScare("lunge");
+        play("burst", 0.7);
+        return true;
+      },
+      whisper: () => {
+        playScare("whisper");
+        return this.voice.speak("Koi dekh raha hai…", { volume: 0.35, pitch: 0.05, rate: 0.55 });
+      },
+    }, { canScare: () => this.playing && this.hud.locked && this.me?.status === "up" });
+    this.bindInput();
+    this.resize();
+    this.onHud(this.hud);
+    this.loop();
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.frame);
+    this.scares.stop();
+    this.voice.dispose();
+    this.story.reset();
+    this.cleanup.abort();
+    this.stopAmbience();
+    disposeAudio();
+    this.vm.dispose();
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock();
+    this.scene.traverse((o) => {
+      if (o instanceof THREE.InstancedMesh || o instanceof THREE.Light) o.dispose();
+      const { geometry, material } = o as THREE.Mesh;
+      geometry?.dispose();
+      for (const m of [material ?? []].flat()) {
+        for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose();
+        m.dispose();
+      }
+    });
+    this.renderer.dispose();
+  }
+
+  private setHud(patch: Partial<Hud>) {
+    const changed = (Object.keys(patch) as (keyof Hud)[]).some((k) => this.hud[k] !== patch[k]);
+    if (!changed) return;
+    this.hud = { ...this.hud, ...patch };
+    this.onHud(this.hud);
+  }
+
+  private get me(): PlayerSnap | undefined {
+    return this.snap?.players.find((p) => p.id === this.myId);
+  }
+
+  private get playing() {
+    return this.snap?.phase === "play";
+  }
+
+  // ---- Models ----
+
+  /** Colours are shared between models, so spawning zombies allocates no materials. */
+  private mat(color: number) {
+    let m = this.materials.get(color);
+    if (!m) {
+      m = new THREE.MeshLambertMaterial({ color });
+      this.materials.set(color, m);
+    }
+    return m;
+  }
+
+  /** Things to pick up lie on the floor with a small glow, so a torch sweep finds them. */
+  private buildPickup(item: Item) {
+    const group = new THREE.Group();
+    const accent = COMPANIES[item.f].accent;
+    const color: Record<Item["kind"], string> = {
+      gun: "#ffb04a", ammo: "#c9b458", medkit: "#ff6a5a", card: accent, drive: "#5ec8ff",
+    };
+    if (item.kind === "gun") buildPickupStapler(group, item.id);
+    if (item.kind === "ammo") {
+      part(group, this.mat(0x5b6238), [0.36, 0.2, 0.22], [0, 0.1, 0]);
+      part(group, this.mat(0xc9b458), [0.37, 0.05, 0.23], [0, 0.13, 0]);
+    }
+    if (item.kind === "medkit") {
+      part(group, this.mat(0xe6e2d8), [0.44, 0.2, 0.32], [0, 0.1, 0]);
+      part(group, this.mat(0xc22a1e), [0.24, 0.01, 0.08], [0, 0.206, 0]);
+      part(group, this.mat(0xc22a1e), [0.08, 0.01, 0.24], [0, 0.206, 0]);
+    }
+    if (item.kind === "card") {
+      const card = part(group, this.halo(accent, false), [0.3, 0.02, 0.19], [0, 0.05, 0]);
+      card.rotation.y = item.id;
+      part(group, this.halo(accent, true), [0.05, 2.6, 0.05], [0, 1.3, 0]);
+    }
+    if (item.kind === "drive") {
+      part(group, this.mat(0x1a1028), [0.22, 0.06, 0.34], [0, 0.08, 0]);
+      part(group, this.halo("#a855f7", true), [0.05, 1.8, 0.05], [0, 0.95, 0]);
+    }
+    const glow = new THREE.Mesh(this.haloGeo, this.halo(color[item.kind], true));
+    glow.position.y = 0.025;
+    glow.scale.setScalar(item.kind === "card" ? 1.7 : 1);
+    group.add(glow);
+    group.position.set(item.x, 0, item.z);
+    this.scene.add(group);
+    return group;
+  }
+
+  private halo(color: string, soft: boolean) {
+    const key = `${color}${soft}`;
+    let m = this.haloMat.get(key);
+    if (!m) {
+      m = soft
+        ? new THREE.MeshBasicMaterial({ color, map: this.haloMap, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false })
+        : new THREE.MeshBasicMaterial({ color });
+      this.haloMat.set(key, m);
+    }
+    return m;
+  }
+
+  private syncPickups() {
+    const here = new Set(this.items.filter((i) => i.f === this.f).map((i) => i.id));
+    for (const [id, g] of this.pickups) {
+      if (here.has(id)) continue;
+      this.scene.remove(g);
+      this.pickups.delete(id);
+    }
+    for (const i of this.items) if (here.has(i.id) && !this.pickups.has(i.id)) this.pickups.set(i.id, this.buildPickup(i));
+  }
+
+  private buildZombie(kind: ZombieKind, id: number): Actor {
+    const group = new THREE.Group();
+    const { shirt, skin, tie } = LOOK[kind];
+    const flesh = this.mat(skin);
+    const blood = this.mat(0x5c0d0d);
+    const trousers = this.mat(0x1d2128);
+    part(group, this.mat(shirt), [0.54, 0.68, 0.3], [0, 1.1, 0]);
+    part(group, blood, [0.22, 0.2, 0.02], [0.13, 0.98, 0.155]);
+    part(group, this.mat(tie), [0.08, 0.42, 0.02], [0, 1.2, 0.16]);
+    const head: THREE.Object3D[] = [
+      part(group, flesh, [0.35, 0.37, 0.35], [0.03, 1.65, 0.04]),
+      part(group, this.mat(0x211a15), [0.37, 0.1, 0.37], [0.03, 1.83, 0.02]),
+      part(group, blood, [0.17, 0.06, 0.02], [0.03, 1.55, 0.22]),
+      part(group, this.eyes, [0.07, 0.045, 0.02], [-0.05, 1.69, 0.22]),
+      part(group, this.eyes, [0.07, 0.045, 0.02], [0.11, 1.69, 0.22]),
+    ];
+    const legs = [-0.14, 0.14].map((x) => part(group, trousers, [0.2, 0.76, 0.22], [x, 0.38, 0]));
+    const arms = [-0.34, 0.34].map((x) => part(group, flesh, [0.13, 0.13, 0.68], [x, 1.32, 0.36]));
+    // Every part must be tagged, or it would stop bullets without counting as a hit.
+    for (const m of group.children) m.userData = { zombie: id, head: head.includes(m) };
+    if (kind === "stalker") {
+      // The Caretaker: long coat, long arms, no face to speak of.
+      part(group, this.mat(0x0c0c0f), [0.6, 0.8, 0.36], [0, 0.62, 0]).userData = { zombie: id, head: false };
+      part(group, this.mat(0x0c0c0f), [0.62, 0.06, 0.62], [0.03, 1.87, 0.04]).userData = { zombie: id, head: true };
+    }
+    this.addShadow(group);
+    group.scale.setScalar(ZOMBIES[kind].scale);
+    if (kind === "stalker") group.scale.set(1.1, 1.38, 1.1);
+    for (const m of group.children) m.castShadow = true;
+    this.scene.add(group);
+    return { group, legs, arms, tx: 0, tz: 0, tyaw: 0 };
+  }
+
+  private buildMate(name: string, color: string): Actor {
+    const group = new THREE.Group();
+    const vest = this.mat(new THREE.Color(color).getHex());
+    const skin = this.mat(0xc68e68);
+    part(group, this.mat(0xd9dde2), [0.52, 0.68, 0.28], [0, 1.1, 0]);
+    part(group, vest, [0.56, 0.5, 0.33], [0, 1.14, 0]);
+    part(group, skin, [0.32, 0.35, 0.32], [0, 1.65, 0]);
+    part(group, this.mat(0x211a15), [0.34, 0.12, 0.34], [0, 1.82, -0.01]);
+    const legs = [-0.14, 0.14].map((x) => part(group, this.mat(0x2a3342), [0.2, 0.76, 0.22], [x, 0.38, 0]));
+    const arms = [-0.2, 0.26].map((x) => part(group, skin, [0.12, 0.12, 0.5], [x, 1.26, 0.3]));
+    part(group, this.mat(0x20242b), [0.07, 0.1, 0.5], [0.12, 1.3, 0.62]);
+    const label = nameTag(name, color);
+    group.add(label);
+    this.addShadow(group);
+    for (const m of group.children) m.castShadow = !(m instanceof THREE.Sprite);
+    this.scene.add(group);
+    return { group, legs, arms, label, tx: 0, tz: 0, tyaw: 0 };
+  }
+
+  /** A soft dark patch that keeps feet on the ground. It never counts as a hit. */
+  private addShadow(group: THREE.Group) {
+    const mesh = new THREE.Mesh(this.shadowGeo, this.shadowMat);
+    mesh.position.y = 0.02;
+    mesh.raycast = () => {};
+    mesh.renderOrder = 1;
+    group.add(mesh);
+  }
+
+  private removeActor(a: Actor) {
+    this.scene.remove(a.group);
+    a.label?.material.map?.dispose();
+    a.label?.material.dispose();
+  }
+
+  // ---- Server messages ----
+
+  receive(m: ServerMsg) {
+    switch (m.t) {
+      case "spawn":
+        this.x = m.x;
+        this.z = m.z;
+        if (m.yaw !== undefined) {
+          this.yaw = m.yaw;
+          this.pitch = 0;
+        }
+        if (m.f !== this.f) {
+          play("door");
+          this.setHud({ doorAt: performance.now() });
+          this.enterFloor(m.f);
+        }
+        break;
+      case "items":
+        this.items = m.items;
+        this.syncPickups();
+        break;
+      case "took":
+        if (m.kind === "card") play("card");
+        else if (m.id === this.myId) {
+          if (m.kind === "medkit") play("medkit");
+          else if (m.kind === "ammo") play("ammo");
+          else if (m.kind === "gun") play("gunPickup");
+          else play("pickup");
+        }
+        break;
+      case "power":
+        play("power");
+        break;
+      case "scare":
+        if (m.f === this.f) this.scare(m);
+        break;
+      case "hurt":
+        this.setHud({ hurtAt: performance.now() });
+        this.shake = Math.min(1, this.shake + 0.55);
+        play("hurt");
+        break;
+      case "kill":
+        play("kill");
+        break;
+      case "shot": {
+        const mate = this.mates.get(m.id);
+        if (!mate) return;
+        const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(m.pitch, m.yaw, 0, "YXZ"));
+        const from = mate.group.position.clone().setY(1.35).addScaledVector(dir, 0.8);
+        const ray = new THREE.Raycaster(from, dir, 0, WEAPONS[m.weapon].range);
+        const hit = ray.intersectObjects(this.world.solids, false)[0];
+        this.fx.tracer(from, hit?.point ?? from.clone().addScaledVector(dir, WEAPONS[m.weapon].range));
+        play(m.weapon, 0.3);
+        break;
+      }
+      case "snap":
+        this.applySnapshot(m);
+        break;
+    }
+  }
+
+  /** Swaps in another floor and clears everything that belonged to the old one. */
+  private enterFloor(f: number) {
+    this.f = f;
+    this.world.show(f);
+    const fog = this.scene.fog as THREE.FogExp2;
+    fog.color.set(DARK).lerp(new THREE.Color(FLOOR_TINTS[f] ?? FLOOR_TINTS[0]), 0.2);
+    for (const a of [...this.zombies.values(), ...this.mates.values(), ...this.corpses.map((c) => c.actor)]) this.removeActor(a);
+    this.zombies.clear();
+    this.mates.clear();
+    this.corpses = [];
+    this.syncPickups();
+  }
+
+  private scare(m: Extract<ServerMsg, { t: "scare" }>) {
+    const now = performance.now();
+    const volume = Math.max(0.25, 1 - Math.hypot(m.x - this.x, m.z - this.z) / 30);
+    if (m.kind === "blackout") {
+      this.world.blackout(now + 6500);
+      this.torchDipUntil = now + 900;
+      play("blackout");
+    }
+    if (m.kind === "burst") setTimeout(() => play("burst", volume), 900);
+    if (m.kind === "door") play("door", volume);
+    if (m.kind === "stalker") {
+      this.world.blackout(now + 3500);
+      play("stalker");
+      this.voice.speak("Quick sync!", { urgent: true, pitch: 0.08, rate: 0.65 });
+      this.scares.notify();
+    }
+  }
+
+  storyScare(kind: "blackout" | "whisper" | "stalker" | "door") {
+    const now = performance.now();
+    if (kind === "blackout") {
+      this.world.blackout(now + 5000);
+      this.torchDipUntil = now + 900;
+      play("blackout");
+    }
+    if (kind === "whisper") this.voice.speak("Floor paanch sun rahi hai…", { volume: 0.4, pitch: 0.06 });
+    if (kind === "stalker") play("stalker", 0.8);
+    if (kind === "door") play("door", 0.6);
+    this.scares.notify();
+  }
+
+  private roleMult(): RoleId {
+    return this.me?.role ?? "runner";
+  }
+
+  private applyTwist(s: Snapshot) {
+    const twist = s.isMonday ? MONDAY_MORNING : TWISTS.find((t) => t.id === s.twistId) ?? TWISTS[0];
+    this.twist = twist.modifiers;
+    this.lightsOff = twist.modifiers.lightsOff;
+    const fog = this.scene.fog;
+    if (fog && "density" in fog) fog.density = BASE_FOG * this.twist.fog;
+  }
+
+  private applySnapshot(s: Snapshot) {
+    const before = this.snap;
+    this.snap = s;
+    if (s.rooms?.length) {
+      const key = s.rooms.map((r) => r.name).join("\0");
+      const prev = this.roomSkins.map((r) => r.name).join("\0");
+      if (key !== prev) {
+        this.roomSkins = s.rooms;
+        this.world.resetThemes();
+        if (this.f >= 0) this.world.show(this.f);
+      }
+    }
+    this.applyTwist(s);
+    const me = this.me;
+    if (!before && me) {
+      this.x = me.x;
+      this.z = me.z;
+    }
+    if (before?.power !== s.power && !this.lightsOff) this.world.setPower(s.power);
+    // Players who are out watch the first teammate still standing, wherever they are.
+    const watched = me?.status === "dead" ? s.players.find((p) => p.status === "up") : undefined;
+    const f = watched?.f ?? me?.f ?? 0;
+    if (f !== this.f && (watched || me?.status === "dead" || s.phase !== "play")) this.enterFloor(f);
+    const restarted = before && before.phase !== "play" && s.phase === "play";
+    if (restarted) {
+      this.pitch = 0;
+      this.story.reset();
+      this.playingSince = performance.now();
+      this.scares.start();
+    }
+    if (s.phase === "over" && before?.phase !== "over") {
+      this.scares.stop();
+      play(s.result === "escaped" ? "win" : "over");
+      document.exitPointerLock();
+    }
+    if (s.phase === "play") {
+      this.story.ingestSnapshot(s, {
+        onSubtitle: (text, speaker) => this.onSubtitle?.({ text, speaker }),
+        onSpeak: (text, speaker) => {
+          const urgent = speaker?.includes("radio") || speaker?.includes("PA");
+          this.voice.speak(text, { volume: urgent ? 0.9 : 0.55, pitch: urgent ? 0.12 : 0.18, rate: 0.72, urgent });
+        },
+        onScare: (kind) => this.storyScare(kind),
+      }, { hasFloor5Artifact: s.hasFloor5Artifact });
+    } else {
+      this.onSubtitle?.(null);
+    }
+    if (me) {
+      if (me.weapon !== this.weapon) {
+        this.weapon = me.weapon;
+        this.mag = me.mag;
+      } else if (me.reloading || restarted || performance.now() - this.lastShot > 400) this.mag = me.mag;
+      if (me.reloading && !before?.players.find((p) => p.id === me.id)?.reloading) {
+        this.reloadFrom = performance.now();
+        this.vm.onReloadStart();
+      }
+    }
+    const alive = new Set(s.zombies.map((z) => z.id));
+    this.sync(this.zombies, s.zombies.filter((z) => z.f === this.f), (z) => this.buildZombie(z.kind, z.id), (a, id) => {
+      if (restarted || alive.has(id)) this.removeActor(a); // took the stairs
+      else {
+        this.corpses.push({ actor: a, since: performance.now() });
+        const p = a.group.position;
+        this.fx.burst(new THREE.Vector3(p.x, 1.2 * a.group.scale.x, p.z), 0x7a1010, 22, 3.2);
+      }
+    });
+    const others = s.players.filter((p) => p.id !== this.myId && p.f === this.f);
+    const color = (id: string) => PLAYER_COLORS[s.players.findIndex((p) => p.id === id) % PLAYER_COLORS.length];
+    this.sync(this.mates, others, (p) => this.buildMate(p.name, color(p.id)), (a) => this.removeActor(a));
+    for (const p of others) {
+      const a = this.mates.get(p.id)!;
+      const down = p.status === "down";
+      a.tyaw = p.yaw + Math.PI;
+      a.group.visible = p.status !== "dead";
+      a.group.rotation.x = down ? -Math.PI / 2 : 0;
+      a.group.position.y = down ? 0.25 : 0;
+      a.label?.material.color.set(down ? 0xff4433 : 0xffffff);
+    }
+  }
+
+  private sync<K, T extends { id: K; x: number; z: number; yaw: number }>(
+    actors: Map<K, Actor>, items: T[], make: (t: T) => Actor, gone: (a: Actor, id: K) => void,
+  ) {
+    const live = new Set(items.map((i) => i.id));
+    for (const [id, a] of actors) {
+      if (live.has(id)) continue;
+      gone(a, id);
+      actors.delete(id);
+    }
+    for (const i of items) {
+      let a = actors.get(i.id);
+      if (!a) {
+        a = make(i);
+        a.group.position.set(i.x, 0, i.z);
+        a.group.rotation.y = i.yaw;
+        actors.set(i.id, a);
+      }
+      a.tx = i.x;
+      a.tz = i.z;
+      a.tyaw = i.yaw;
+    }
+  }
+
+  // ---- Input ----
+
+  private bindInput() {
+    const { signal } = this.cleanup;
+    addEventListener("resize", () => this.resize(), { signal });
+    addEventListener("blur", () => this.releaseInput(), { signal });
+    document.addEventListener("pointerlockchange", () => {
+      const locked = document.pointerLockElement === this.canvas;
+      if (!locked) this.releaseInput();
+      this.setHud({ locked });
+    }, { signal });
+    document.addEventListener("mousemove", (e) => {
+      if (!this.hud.locked) return;
+      this.mouseX = e.movementX;
+      this.mouseY = e.movementY;
+      const aim = 1 - this.vm.adsAmount() * 0.35;
+      this.yaw -= e.movementX * 0.0022 * aim;
+      this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - e.movementY * 0.0022 * aim));
+    }, { signal });
+    this.canvas.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
+    document.addEventListener("mousedown", (e) => {
+      if (!this.hud.locked) return;
+      if (e.button === 2) this.aiming = true;
+      if (e.button !== 0) return;
+      this.firing = true;
+      this.tryShoot();
+    }, { signal });
+    addEventListener("mouseup", (e) => {
+      if (e.button === 0) this.firing = false;
+      if (e.button === 2) this.aiming = false;
+    }, { signal });
+    addEventListener("keydown", (e) => {
+      if (!this.hud.locked) return;
+      if (e.code === "Space" || e.code === "Tab") e.preventDefault();
+      if (e.repeat) return;
+      this.keys.add(e.code);
+      if (e.code === "KeyR") this.reload();
+      if (e.code === "KeyE") this.send({ t: "use", on: true });
+    }, { signal });
+    addEventListener("keyup", (e) => {
+      if (this.keys.delete(e.code) && e.code === "KeyE") this.send({ t: "use", on: false });
+    }, { signal });
+  }
+
+  lock() {
+    void Promise.resolve(this.canvas.requestPointerLock()).catch(() => {
+      // Browsers refuse a re-lock for about a second after Esc; the next click works.
+    });
+  }
+
+  private releaseInput() {
+    if (this.keys.has("KeyE")) this.send({ t: "use", on: false });
+    this.keys.clear();
+    this.firing = false;
+    this.aiming = false;
+  }
+
+  private resize() {
+    this.renderer.setPixelRatio(this.pixelRatio);
+    this.renderer.setSize(innerWidth, innerHeight, false);
+    this.camera.aspect = innerWidth / innerHeight;
+    this.camera.updateProjectionMatrix();
+  }
+
+  // ---- Shooting ----
+
+  private reload() {
+    const me = this.me;
+    if (!me || me.reloading || me.status !== "up" || this.mag >= WEAPONS[this.weapon].mag) return;
+    if (this.weapon !== "pistol" && me.ammo <= 0) return play("dry");
+    this.send({ t: "reload" });
+    play("reload");
+  }
+
+  private tryShoot() {
+    const now = performance.now();
+    const w = WEAPONS[this.weapon];
+    if (!this.playing || this.me?.status !== "up" || this.me.reloading || now - this.lastShot < w.interval) return;
+    if (this.mag <= 0) {
+      this.lastShot = now;
+      return this.reload();
+    }
+    this.lastShot = now;
+    this.mag--;
+    const ads = this.vm.adsAmount();
+    this.recoil = Math.min(0.13, this.recoil + (this.weapon === "shotgun" ? 0.11 : 0.045) * (1 - ads * 0.35));
+    this.shake = Math.min(1, this.shake + (this.weapon === "shotgun" ? 0.3 : 0.07));
+    this.vm.onShot(now, this.weapon === "shotgun" ? 1.4 : 1);
+    play(this.weapon);
+    duckAmbience(90);
+
+    this.camera.updateMatrixWorld();
+    const muzzle = this.vm.muzzleWorldPosition();
+    const spreadMul = 1 - ads * 0.55;
+    const targets: THREE.Object3D[] = [...this.world.solids];
+    for (const a of this.zombies.values()) {
+      a.group.updateMatrixWorld();
+      targets.push(a.group);
+    }
+    const hits: { id: number; head: boolean }[] = [];
+    const ray = new THREE.Raycaster();
+    ray.far = w.range;
+    for (let i = 0; i < w.pellets; i++) {
+      const sp = w.spread * spreadMul;
+      const dir = new THREE.Vector3((Math.random() - 0.5) * 2 * sp, (Math.random() - 0.5) * 2 * sp, -1)
+        .normalize().applyQuaternion(this.camera.quaternion);
+      ray.set(this.camera.position, dir);
+      const hit = ray.intersectObjects(targets, true)[0];
+      this.fx.tracer(muzzle, hit?.point ?? this.camera.position.clone().addScaledVector(dir, w.range));
+      if (!hit) continue;
+      const { zombie, head } = hit.object.userData;
+      if (zombie === undefined) this.fx.burst(hit.point, 0xc9b48a, 4, 1.6);
+      else {
+        hits.push({ id: zombie, head });
+        this.fx.burst(hit.point, head ? 0xff2a1a : 0x8a1414, head ? 12 : 6, head ? 3 : 2);
+      }
+    }
+    if (hits.length) {
+      const headshot = hits.some((h) => h.head);
+      this.setHud({ hitAt: now, headshot });
+      play(headshot ? "head" : "hit");
+    }
+    this.send({ t: "shoot", yaw: this.yaw, pitch: this.pitch, hits });
+  }
+
+  // ---- Frame ----
+
+  private loop = () => {
+    this.frame = requestAnimationFrame(this.loop);
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    this.movePlayer(dt);
+    if (this.firing && WEAPONS[this.weapon].auto) this.tryShoot();
+    this.updateUse();
+    this.placeCamera(now);
+    this.animate(dt, now);
+    this.fx.update(dt, now);
+    this.world.update(now, this.camera.position, this.f);
+    this.updateTorch(now);
+    this.updateSound(now);
+    if (now - this.lastSend > 50) {
+      this.lastSend = now;
+      this.send({ t: "move", f: this.f, x: this.x, z: this.z, yaw: this.yaw });
+    }
+    this.setHud({ ammo: this.mag, reloading: this.me?.reloading ?? false, aiming: this.aiming });
+    this.adjustQuality(dt, now);
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  /** Lowers the resolution on slow laptops instead of letting the frame rate drop. */
+  private adjustQuality(dt: number, now: number) {
+    this.frameMs += (dt * 1000 - this.frameMs) * 0.03;
+    if (now < this.nextQualityCheck) return;
+    this.nextQualityCheck = now + 2500;
+    if (this.frameMs > 23 && this.pixelRatio > 0.7) {
+      this.pixelRatio = Math.max(0.7, this.pixelRatio - 0.2);
+      if (this.pixelRatio < 1) this.torch.shadow.mapSize.set(512, 512);
+      this.torch.shadow.map?.dispose();
+      this.torch.shadow.map = null;
+      this.resize();
+    }
+  }
+
+  private movePlayer(dt: number) {
+    const on = (k: string) => (this.keys.has(k) ? 1 : 0);
+    if (this.me?.status === "up") {
+      const f = on("KeyW") - on("KeyS");
+      const s = on("KeyD") - on("KeyA");
+      const len = Math.hypot(f, s);
+      if (len) {
+        const sprint = BASE_SPRINT * ROLES[this.roleMult()].multipliers.sprintSpeed;
+        const speed = ((on("ShiftLeft") ? sprint : WALK) * dt) / len;
+        const sin = Math.sin(this.yaw);
+        const cos = Math.cos(this.yaw);
+        const next = slide(this.f, this.x, this.z, (-sin * f + cos * s) * speed, (-cos * f - sin * s) * speed, PLAYER_RADIUS);
+        this.x = next.x;
+        this.z = next.z;
+        this.stride += speed * len * 1.7;
+      }
+    }
+    this.recoil = Math.max(0, this.recoil - dt * 0.45);
+    this.shake = Math.max(0, this.shake - dt * 2.2);
+  }
+
+  private placeCamera(now: number) {
+    const status = this.me?.status;
+    if (!this.playing) {
+      // Slow turn of the head behind the lobby and results screens.
+      this.camera.position.set(9.5, 1.7, 26);
+      this.camera.rotation.set(-0.03, -0.55 + Math.sin(now * 0.00012) * 0.5, 0);
+      return;
+    }
+    // Dead players watch from above a standing teammate.
+    const watch = status === "dead" ? this.snap?.players.find((p) => p.status === "up") : undefined;
+    const mate = watch && this.mates.get(watch.id);
+    const bob = Math.sin(this.stride * 2) * 0.025;
+    if (mate) this.camera.position.set(mate.group.position.x, 2.7, mate.group.position.z);
+    else this.camera.position.set(this.x, status === "up" ? EYE + bob : 0.5, this.z);
+    const jolt = this.shake * this.shake * 0.05;
+    this.camera.rotation.set(
+      this.pitch + this.recoil * 0.3 + (Math.random() - 0.5) * jolt,
+      this.yaw + (Math.random() - 0.5) * jolt,
+      (status === "down" ? 0.35 : 0) + (Math.random() - 0.5) * jolt,
+    );
+  }
+
+  private updateUse() {
+    const me = this.me;
+    const use = me && this.playing
+      ? findUse({ id: me.id, f: this.f, x: this.x, z: this.z, hp: me.hp, status: me.status }, this.snap!.players, this.items)
+      : null;
+    const key = JSON.stringify(use);
+    if (key === this.useKey) return;
+    this.useKey = key;
+    this.setHud({ use });
+  }
+
+  private updateTorch(now: number) {
+    const lit = this.playing ? this.me?.status !== "dead" : true;
+    const me = this.me;
+    const scout = ROLES[this.roleMult()].multipliers;
+    const bright = BASE_TORCH * scout.torchBrightness;
+    this.torch.distance = BASE_TORCH_RANGE * scout.torchRange;
+  const dipped = now < this.torchDipUntil;
+    this.torch.intensity = !lit ? 0 : dipped ? 5 : bright;
+    const low = me?.status === "up" && me.hp <= MAX_HP * 0.38;
+    this.dangerRim.intensity = low ? 1.2 + (1 - me!.hp / MAX_HP) * 3.5 : 0;
+    if (low) this.dangerRim.color.setHSL(0, 0.9, 0.45 + 0.08 * Math.sin(now * 0.012));
+    // One shared glow stands in for teammates' torches.
+    const mate = [...this.mates.values()].find((a) => a.group.visible);
+    this.mateLight.intensity = mate ? 7 : 0;
+    if (mate) this.mateLight.position.copy(mate.group.position).setY(1.5);
+  }
+
+  private animate(dt: number, now: number) {
+    const ease = 1 - Math.exp(-12 * dt);
+    const step = (a: Actor, undead: boolean) => {
+      const p = a.group.position;
+      const moving = Math.hypot(a.tx - p.x, a.tz - p.z) > 0.03;
+      p.x += (a.tx - p.x) * ease;
+      p.z += (a.tz - p.z) * ease;
+      const turn = a.tyaw - a.group.rotation.y;
+      a.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
+      const swing = moving ? Math.sin(now * 0.009 + a.group.id) : 0;
+      a.legs[0].rotation.x = swing * 0.55;
+      a.legs[1].rotation.x = -swing * 0.55;
+      if (!undead) return;
+      const reach = Math.sin(now * 0.004 + a.group.id);
+      a.group.rotation.z = reach * 0.07;
+      a.arms[0].rotation.x = reach * 0.22 - 0.1;
+      a.arms[1].rotation.x = -reach * 0.22 - 0.1;
+    };
+    for (const a of this.zombies.values()) step(a, true);
+    for (const a of this.mates.values()) step(a, false);
+
+    // The dead topple backwards, then sink into the ground.
+    this.corpses = this.corpses.filter(({ actor, since }) => {
+      const t = (now - since) / 1000;
+      if (t > 1.6) {
+        this.removeActor(actor);
+        return false;
+      }
+      actor.group.rotation.order = "YXZ";
+      actor.group.rotation.x = -Math.min(1, (t / 0.35) ** 2) * (Math.PI / 2);
+      actor.group.position.y = 0.15 - Math.max(0, t - 0.8) * 0.9;
+      return true;
+    });
+
+    const moving = this.keys.has("KeyW") || this.keys.has("KeyS") || this.keys.has("KeyA") || this.keys.has("KeyD");
+    const sprinting = moving && this.keys.has("ShiftLeft");
+    const reloading = this.me?.reloading ?? false;
+    const reloadMs = WEAPONS[this.weapon].reload;
+    this.vm.update({
+      dt,
+      now,
+      stride: this.stride,
+      moving,
+      sprinting,
+      mouseX: this.mouseX,
+      mouseY: this.mouseY,
+      recoil: this.recoil,
+      ads: this.aiming,
+      reloading,
+      reloadT: reloading ? now - this.reloadFrom : 0,
+      reloadMs,
+      visible: this.playing && this.me?.status === "up",
+    });
+    this.mouseX = 0;
+    this.mouseY = 0;
+  }
+
+  private updateSound(now: number) {
+    if (!this.playing) return;
+    const me = this.me;
+    const near = (kind?: ZombieKind) => Math.min(Infinity, ...(this.snap?.zombies ?? [])
+      .filter((z) => z.f === this.f && (!kind || z.kind === kind)).map((z) => Math.hypot(z.x - this.x, z.z - this.z)));
+    if (now > this.nextGrowl) {
+      this.nextGrowl = now + 1200 + Math.random() * 3000;
+      const d = near();
+      if (d < Infinity) play(Math.random() < 0.4 ? "growl2" : "growl", Math.max(0.08, 1 - d / 25));
+    }
+    if (now > this.nextZombieVoice && this.snap) {
+      this.nextZombieVoice = now + 9000 + Math.random() * 8000;
+      let closest: { kind: TalkerId; d: number } | null = null;
+      for (const z of this.snap.zombies) {
+        if (z.f !== this.f) continue;
+        const d = Math.hypot(z.x - this.x, z.z - this.z);
+        if (d > 14 || (closest && d >= closest.d)) continue;
+        closest = { kind: z.kind as TalkerId, d };
+      }
+      if (closest) {
+        const line = pickLine(closest.kind, this.snap.isMonday, Math.random, this.lastZombieLine);
+        this.lastZombieLine = line;
+        const vol = Math.max(0.2, 1 - closest.d / 16);
+        this.voice.speak(line, { volume: vol, pitch: closest.kind === "stalker" ? 0.06 : 0.12, rate: 0.78 });
+      }
+    }
+    if (this.stride > this.nextStep) {
+      this.nextStep = this.stride + Math.PI;
+      const sprint = this.keys.has("ShiftLeft") && (this.keys.has("KeyW") || this.keys.has("KeyS") || this.keys.has("KeyA") || this.keys.has("KeyD"));
+      play("step", sprint ? 0.42 : 0.32, this.f);
+    }
+    if (now > this.nextCreak) {
+      // Something moving on the floor above, or just the building.
+      this.nextCreak = now + 7000 + Math.random() * 14000;
+      if (Math.random() < 0.5) play("creak");
+      else for (const i of [0, 1, 2]) setTimeout(() => play("thud", 0.2), i * 480);
+    }
+    const hunted = near("stalker");
+    if (me?.status === "up") setAmbienceStress(me.hp, MAX_HP, hunted < 14);
+    else setAmbienceStress(MAX_HP, MAX_HP, false);
+    if (me?.status === "up" && hunted < 14 && now > this.nextBeat) {
+      this.nextBeat = now + (hunted < 7 ? 520 : 900);
+      play("thud", 0.55 - hunted / 30);
+    }
+  }
+}
+
+function flareTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d")!;
+  g.translate(32, 32);
+  const glow = g.createRadialGradient(0, 0, 0, 0, 0, 30);
+  glow.addColorStop(0, "#fffbe6");
+  glow.addColorStop(0.3, "#ffb340");
+  glow.addColorStop(1, "transparent");
+  g.fillStyle = glow;
+  g.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const r = i % 2 ? 9 : 30;
+    g.lineTo(Math.cos((i * Math.PI) / 8) * r, Math.sin((i * Math.PI) / 8) * r);
+  }
+  g.fill();
+  return new THREE.CanvasTexture(c);
+}
+
+function nameTag(name: string, color: string) {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 64;
+  const g = c.getContext("2d")!;
+  g.font = "bold 34px sans-serif";
+  g.textAlign = "center";
+  g.lineWidth = 7;
+  g.strokeStyle = "#000";
+  g.fillStyle = color;
+  g.strokeText(name, 128, 44, 250);
+  g.fillText(name, 128, 44, 250);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, fog: false }));
+  sprite.scale.set(1.5, 0.375, 1);
+  sprite.position.y = 2.2;
+  return sprite;
+}
