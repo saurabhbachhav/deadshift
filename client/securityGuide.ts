@@ -34,10 +34,11 @@ export class SecurityGuide {
     }
     const stale = performance.now() - this.lastAt > STALE_MS;
     const liftCell = STATIONS.lift.cell;
-    const nearLift = me.f === snap.players.find((p) => p.id === me.id)?.f
-      && Math.hypot(me.x - toWorld(liftCell[0]), me.z - toWorld(liftCell[1])) < 4;
+    const nearLift = me.f >= 0 && Math.hypot(me.x - toWorld(liftCell[0]), me.z - toWorld(liftCell[1])) < 4;
+    const stairCells = [STATIONS.up.cell, STATIONS.down.cell];
+    const nearStairs = me.f >= 0 && stairCells.some(([cx, cz]) => Math.hypot(me.x - toWorld(cx), me.z - toWorld(cz)) < 3.5);
 
-    const line = securityGuideLine(snap, me, { nearLift, stale });
+    const line = securityGuideLine(snap, me, { nearLift, nearStairs, stale });
     if (!line) return;
     const key = `${line.speaker}:${line.text}`;
     if (key === this.lastKey && performance.now() - this.lastAt < 8000 && !stale) return;

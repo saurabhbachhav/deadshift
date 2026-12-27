@@ -264,6 +264,18 @@ tr.you { background: #ffffff0d; font-weight: 700; }
 }
 .task ol.checklist-hud li.got .token-check { color: #0b3d22; font-weight: 700; }
 .task ol.checklist-hud .token-label { max-width: 5.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task ol.checklist-hud li.next-hint {
+  animation: token-pulse 1.6s ease-in-out infinite;
+  box-shadow: 0 0 0 1px rgba(158, 240, 176, .45), 0 0 12px rgba(92, 138, 98, .35);
+  cursor: pointer;
+}
+.task ol.checklist-hud li.pending:focus-visible { outline: 2px solid #9ef0b0; outline-offset: 2px; }
+.objective-line.pulse-next { animation: token-pulse 2.2s ease-in-out infinite; }
+@keyframes token-pulse {
+  0%, 100% { opacity: 1; filter: brightness(1); }
+  50% { opacity: .92; filter: brightness(1.12); }
+}
+.prompt p { text-shadow: 0 0 8px rgba(0, 0, 0, .55); }
 .hint { left: 0; right: 0; bottom: 8.5rem; text-align: center; font-weight: 600; animation: hint 14s forwards; }
 .hint kbd { margin-left: .9rem; }
 .through { inset: 0; background: #000; animation: fade .8s ease-in forwards; }

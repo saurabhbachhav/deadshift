@@ -1,6 +1,7 @@
 import {
-  BLEED_SECONDS, CARDS, Cell, ClientMsg, FLOORS, Item, ItemKind, MAP_W, MATCH_SECONDS, MAX_AMMO, MAX_HP, PLAYER_RADIUS,
-  Phase, PlayerSnap, RETURN_SECONDS, REVIVE_SECONDS, Result, SPOTS, STARTS, STATIONS, ServerMsg, Station, TOP, WEAPONS,
+  BLEED_SECONDS,   CARDS, Cell, ClientMsg, FLOORS, Item, ItemKind, MAP_W, MATCH_SECONDS, MAX_AMMO, MAX_HP, PLAYER_RADIUS,
+  Phase, PlayerSnap, RETURN_SECONDS, REVIVE_SECONDS, Result, SPOTS, STARTS, STATIONS, STREET_F, ServerMsg, Station, TOP, WEAPONS,
+  spotsFor,
   WeaponId, ZOMBIES, ZombieKind, ZombieSnap, blocked, clearPath, distances, findUse, lineOfSight, slide,
   solid, squadAtExit, toCell, toWorld,
 } from "../shared/game";
@@ -54,8 +55,10 @@ export class Room {
   private scareIn = 0;
   private stalkerIn = 0;
   private fields = Array.from({ length: FLOORS }, (_, f) => distances(f, []));
+  private streetField = distances(STREET_F, []);
   /** Which way zombies on each floor head: 0 when players are there, otherwise up or down the stairs. */
   private heading = new Array<number>(FLOORS).fill(0);
+  private streetHeading = 0;
   private fieldIn = 0;
 
   constructor(readonly code: string, private now: () => number = Date.now) {}
@@ -197,8 +200,20 @@ export class Room {
       const kitCount = Math.max(1, Math.round((1 + Math.floor(squad / 4)) * kitMod));
       for (let i = 0; i < ammoCount; i++) lay("ammo");
       for (let i = 0; i < kitCount; i++) lay("medkit");
-      const sleepers = f === 0 ? 0 : 5 + squad; // hard default: crowded themed rooms; ground stays quiet for the hint
+      const sleepers = f === 0 ? 0 : 3 + Math.max(0, squad - 1); // hard theme, easier baseline than before
       for (let i = 0; i < sleepers; i++) this.addZombie("intern", f, next(), false);
+    }
+    const streetSpots = shuffled(spotsFor(STREET_F), rng).slice(0, 8);
+    const streetLay = (kind: ItemKind) => {
+      const [cx, cz] = streetSpots.pop()!;
+      this.drop(kind, STREET_F, toWorld(cx), toWorld(cz));
+    };
+    streetLay("ammo");
+    streetLay("ammo");
+    streetLay("medkit");
+    if (squad > 2 && streetSpots.length) {
+      const [cx, cz] = streetSpots.pop()!;
+      this.drop("gun", STREET_F, toWorld(cx), toWorld(cz), "shotgun");
     }
     this.sendItems();
   }
@@ -292,6 +307,12 @@ export class Room {
         break;
       case "fuse":
         return; // fuse is advanced while E is held, in updatePlayers
+      case "street":
+        this.travel(p, STREET_F, "enter");
+        break;
+      case "enter":
+        this.travel(p, 0, "street");
+        break;
       case "exit":
         if (this.power && squadAtExit([...this.players.values()])) this.finish("escaped");
         break;
@@ -368,7 +389,11 @@ export class Room {
     this.broadcast({ t: "power" });
     for (const z of this.zombies.values()) z.awake = true;
     for (let i = 0; i < 4 + this.players.size * 2; i++) this.addZombie(Math.random() < 0.4 ? "runner" : "intern", 0, pick(SPOTS[0]), false);
-    this.spawnIn = 2;
+    for (let i = 0; i < 2 + this.players.size; i++) {
+      const cell = pick(spotsFor(STREET_F));
+      this.addZombie(Math.random() < 0.35 ? "runner" : "intern", STREET_F, cell, true);
+    }
+    this.spawnIn = 2.5;
   }
 
   private updateFuse(dt: number) {
@@ -444,13 +469,22 @@ export class Room {
       this.heading[f] = Math.sign(near.f - f);
       distances(f, [STATIONS[near.f > f ? "up" : "down"].cell], this.fields[f]);
     }
+    const outside = squad.filter((p) => p.f === STREET_F);
+    if (outside.length) {
+      this.streetHeading = 0;
+      distances(STREET_F, outside.map((p): Cell => [toCell(p.x), toCell(p.z)]), this.streetField);
+    } else {
+      this.streetHeading = 0;
+      distances(STREET_F, [STATIONS.enter.cell], this.streetField);
+    }
   }
 
   /** A checked spot on this floor that no player can see and that isn't too close. */
   private hiddenSpot(f: number, nearest = false): Cell | null {
     const here = this.standing.filter((p) => p.f === f);
-    const steps = ([x, z]: Cell) => this.fields[f][z * MAP_W + x];
-    const spots = SPOTS[f].filter((c) =>
+    const field = f === STREET_F ? this.streetField : this.fields[f];
+    const steps = ([x, z]: Cell) => field[z * MAP_W + x];
+    const spots = spotsFor(f).filter((c) =>
       steps(c) >= 9 && here.every((p) => !lineOfSight(f, p.x, p.z, toWorld(c[0]), toWorld(c[1]))));
     if (!spots.length) return null;
     return nearest ? pick(spots.sort((a, b) => steps(a) - steps(b)).slice(0, 8)) : pick(spots);
@@ -472,10 +506,10 @@ export class Room {
     const { runnerChance, spawnRate } = this.daily.twist.modifiers;
     this.spawnIn -= dt;
     if (this.spawnIn <= 0) {
-      this.spawnIn = (((5.5 - late * 4.5) * (this.power ? 0.45 : 1)) / (1 + extra * 0.4)) / spawnRate;
+      this.spawnIn = (((6.2 - late * 4.2) * (this.power ? 0.5 : 1)) / (1 + extra * 0.35)) / spawnRate;
       const awake = [...this.zombies.values()].filter((z) => z.awake).length;
       const { f } = pick(squad);
-      const cell = awake < Math.min(40, 12 + late * 18 + extra * 4) ? this.hiddenSpot(f) : null;
+      const cell = awake < Math.min(30, 8 + late * 14 + extra * 3) ? this.hiddenSpot(f) : null;
       const runP = Math.min(1, (0.18 + late * 0.5) * runnerChance);
       if (cell) this.addZombie(Math.random() < runP ? "runner" : "intern", f, cell);
     }
@@ -537,11 +571,11 @@ export class Room {
         }
         continue;
       }
-      const field = this.fields[z.f];
+      const field = z.f === STREET_F ? this.streetField : this.fields[z.f];
       const cx = toCell(z.x);
       const cz = toCell(z.z);
       const here = field[cz * MAP_W + cx];
-      const up = this.heading[z.f];
+      const up = z.f === STREET_F ? 0 : this.heading[z.f];
       if (!target && up && here >= 0 && here <= 1) {
         this.climb(z, up);
         continue;

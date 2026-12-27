@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import {
-  COMPANIES, ClientMsg, EYE, Item, MAX_HP, PLAYER_RADIUS, PlayerSnap, STARTS, ServerMsg, Snapshot, Use, WEAPONS,
+  COMPANIES, ClientMsg, EYE, Item, MAX_HP, PLAYER_RADIUS, PlayerSnap, STARTS, ServerMsg, Snapshot, STREET_F, Use, WEAPONS,
   WeaponId, ZOMBIES, ZombieKind, findUse, slide, toWorld,
 } from "../shared/game";
 import { disposeAudio, duckAmbience, play, playScare, setAmbienceStress, startAmbience } from "./sound";
@@ -415,9 +415,10 @@ export class Game {
     this.world.show(f);
     const day = this.snap?.timeOfDay === "day";
     const fog = this.scene.fog as THREE.FogExp2;
-    fog.color.set(day ? 0x8a9aaa : DARK).lerp(new THREE.Color(FLOOR_TINTS[f] ?? FLOOR_TINTS[0]), day ? 0.35 : 0.2);
+    const tintF = f >= 0 ? f : 0;
+    fog.color.set(day ? 0x8a9aaa : DARK).lerp(new THREE.Color(f === STREET_F ? 0x6b8f71 : FLOOR_TINTS[tintF] ?? FLOOR_TINTS[0]), day ? 0.35 : 0.2);
     if (this.playing && prev !== f) {
-      const name = this.roomSkins[f]?.name ?? COMPANIES[f]?.name ?? "this zone";
+      const name = f === STREET_F ? "Connaught Courtyard" : (this.roomSkins[f]?.name ?? COMPANIES[f]?.name ?? "this zone");
       this.guide.onFloorChange(f, name, (l) => {
         this.onGuide?.(l);
         this.guideVoice.speak(l.text);
@@ -496,7 +497,7 @@ export class Game {
       if (key !== prev) {
         this.roomSkins = s.rooms;
         this.world.resetThemes();
-        if (this.f >= 0) this.world.show(this.f);
+        this.world.show(this.f);
       }
     }
     this.applyTwist(s);

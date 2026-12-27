@@ -3,7 +3,7 @@
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { hindiVoiceStatus } from "./guideVoice";
 import {
-  BLEED_SECONDS, CARDS, COMPANIES, FLOORS, MATCH_SECONDS, MAX_HP, MAX_PLAYERS, PlayerSnap, Result, Snapshot, WEAPONS,
+  BLEED_SECONDS, CARDS, COMPANIES, FLOORS, MATCH_SECONDS, MAX_HP, MAX_PLAYERS, PlayerSnap, Result, Snapshot, STREET_F, WEAPONS,
   ZombieKind, squadAtExit,
 } from "../shared/game";
 import { MONDAY_MORNING, TWISTS } from "../shared/daily";
@@ -34,8 +34,23 @@ const thrillerOf = (snap: Snapshot): ThrillerState => ({
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const colorOf = (snap: Snapshot, id: string) =>
   PLAYER_COLORS[snap.players.findIndex((p) => p.id === id) % PLAYER_COLORS.length];
-const zone = (snap: Snapshot, f: number): RoomSkin =>
-  snap.rooms[f] ?? { name: COMPANIES[f].name, tagline: COMPANIES[f].line, accent: COMPANIES[f].accent };
+const COURTYARD: RoomSkin = {
+  name: "Connaught Courtyard",
+  tagline: "OSM streets — loot & re-enter lobby",
+  accent: "#5c8a62",
+};
+const zone = (snap: Snapshot, f: number): RoomSkin => {
+  if (f === STREET_F) return COURTYARD;
+  const skin = snap.rooms[f];
+  const co = COMPANIES[f];
+  if (skin) return skin;
+  if (co) return { name: co.name, tagline: co.line, accent: co.accent };
+  return COURTYARD;
+};
+const nextTokenFloor = (snap: Snapshot) => {
+  for (let f = 1; f < FLOORS; f++) if (!snap.cards.includes(f)) return f;
+  return -1;
+};
 
 function Bar({ value, className = "" }: { value: number; className?: string }) {
   return (
@@ -76,7 +91,7 @@ export function Home({ invite, error, busy, onJoin }: {
         <div className="floor-led" aria-hidden="true">☠</div>
         <h1>Deadshift</h1>
         <p className="tagline">Co-op office horror — 10 minutes to escape.</p>
-        <p>Random horror-themed rooms, no easy mode. Grab every access token, restore power, and get out together.</p>
+        <p>Random horror rooms — tuned tough but fair. Tokens, power, stairs or lift, optional courtyard loot. Escape together in ten minutes.</p>
       </section>
       <form className="memo" onSubmit={submit}>
         <h2>Visitor sign-in</h2>
@@ -240,7 +255,9 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
             <dl className="controls">
               {CONTROLS.map(([key, what]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{what}</dd></div>)}
             </dl>
-            <p className="note">Difficulty is always brutal. Loot is on the ground in each zone. Headphones recommended.</p>
+            <p className="note" title="Hard horror — fewer zombies than before, extra ammo/medkits. Lobby door leads to the courtyard.">
+              Hard horror — fairer stock. E at lobby for courtyard. Stairs marked SEEDHI. Headphones recommended.
+            </p>
           </article>
         </div>
         <footer className="lobby-actions">
@@ -291,6 +308,10 @@ function prompt(snap: Snapshot, me: PlayerSnap, use: NonNullable<Hud["use"]>): {
     case "exit":
       if (!snap.power) return { key: false, text: "Sealed until the power is back" };
       return squadAtExit(snap.players) ? { key: true, text: "Get out" } : { key: false, text: "Wait here for the rest of your squad" };
+    case "street":
+      return { key: true, text: "Step outside — courtyard & street loot" };
+    case "enter":
+      return { key: true, text: "Re-enter the building lobby" };
   }
 }
 
@@ -303,6 +324,9 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
   const gun = WEAPONS[me.weapon];
   const low = me.status === "up" && me.hp <= 35;
   const tip = hud.use && me.status === "up" ? prompt(snap, me, hud.use) : null;
+  const pulseTip = tip?.key ? tip.text : objective(snap);
+  const nextFloor = nextTokenFloor(snap);
+  const [focusRoom, setFocusRoom] = useState<number | null>(null);
   const elapsed = MATCH_SECONDS - snap.timer;
   return (
     <div className={`hud${snap.timeOfDay === "night" ? " night" : " day"}`}>
@@ -333,7 +357,9 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
         <div>
           <strong>{zone(snap, me.f).name}</strong>
           <span className="zone-tag">{zone(snap, me.f).tagline}</span>
+          {me.f === STREET_F && <span>Courtyard — zombies can spill outside</span>}
           {me.f > 0 && <span>{snap.cards.includes(me.f) ? "Token secured here" : "Access token still hidden here"}</span>}
+          {me.f === 0 && <span>Lobby — E at door for courtyard</span>}
         </div>
       </div>
 
@@ -350,13 +376,22 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
       )}
       <div className="task">
         <strong className={snap.timer <= 60 ? "late" : ""}>{clock(snap.timer)}</strong>
-        <p className="objective-line">
+        <p className={`objective-line${tip?.key ? " pulse-next" : ""}`} title={pulseTip}>
           <span className="objective-icon" aria-hidden="true">◎</span>
           {objective(snap)}
         </p>
         <ol aria-label="Rooms to clear" className="room-tokens checklist-hud">
           {Array.from({ length: FLOORS }, (_, f) => f > 0 && (
-            <li key={zone(snap, f).name} title={zone(snap, f).name} className={snap.cards.includes(f) ? "got" : "pending"}
+            <li key={zone(snap, f).name}
+              title={focusRoom === f ? `${zone(snap, f).name} — ${snap.cards.includes(f) ? "cleared" : "find token on this floor"}` : zone(snap, f).name}
+              className={[
+                snap.cards.includes(f) ? "got" : "pending",
+                f === nextFloor && nextFloor > 0 ? "next-hint" : "",
+              ].filter(Boolean).join(" ")}
+              role="button"
+              tabIndex={0}
+              onClick={() => { uiTap(); setFocusRoom(f); }}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFocusRoom(f); } }}
               style={snap.cards.includes(f) ? { background: zone(snap, f).accent, borderColor: "transparent" } : undefined}>
               <span className="token-check" aria-hidden="true">{snap.cards.includes(f) ? "✓" : "○"}</span>
               <span className="token-label">{zone(snap, f).name.split(" ")[0]}</span>

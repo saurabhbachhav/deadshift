@@ -1,5 +1,5 @@
 // Rules and message types shared by the server and the browser.
-import { FLOORS, STATIONS, Station, hasStation, lineOfSight, toWorld } from "./building";
+import { FLOORS, STATIONS, STREET_F, Station, hasStation, lineOfSight, toWorld } from "./building";
 import type { RoleId } from "./roles";
 import type { StoryPhase } from "./thriller";
 import type { TwistId } from "./daily";
@@ -122,9 +122,29 @@ export function findUse(
     if (!item || away(i) < away(item)) item = i;
   }
   if (item) return { kind: "item", item };
-  for (const [name, { cell }] of Object.entries(STATIONS)) {
-    const station = name as Station;
-    if (hasStation(me.f, station) && Math.hypot(toWorld(cell[0]) - me.x, toWorld(cell[1]) - me.z) < REACH) return { kind: "station", station };
+  const near = (c: [number, number]) => Math.hypot(toWorld(c[0]) - me.x, toWorld(c[1]) - me.z) < REACH;
+  const stations = Object.keys(STATIONS) as Station[];
+  if (me.f === 0) {
+    const lobby: Station[] = ["exit", "street", "up", "down", "lift"];
+    let pick: Station | null = null;
+    let pickD = REACH;
+    for (const station of lobby) {
+      if (!hasStation(0, station)) continue;
+      const d = Math.hypot(toWorld(STATIONS[station].cell[0]) - me.x, toWorld(STATIONS[station].cell[1]) - me.z);
+      if (d < pickD) {
+        pickD = d;
+        pick = station;
+      }
+    }
+    if (pick) return { kind: "station", station: pick };
+  }
+  if (me.f === STREET_F && hasStation(me.f, "enter") && near(STATIONS.enter.cell)) {
+    return { kind: "station", station: "enter" };
+  }
+  for (const station of stations) {
+    if (me.f === 0 || me.f === STREET_F) continue;
+    if (!hasStation(me.f, station) || !near(STATIONS[station].cell)) continue;
+    return { kind: "station", station };
   }
   return null;
 }

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import {
-  COMPANIES, CORE, FLOORS, FLOOR_HEIGHT, MAP_H, MAP_W, NEIGHBOURS, PARKS, PLANS, STATIONS, STREETS, Station, hasStation, toWorld,
+  COMPANIES, CORE, FLOORS, FLOOR_HEIGHT, MAP_H, MAP_W, NEIGHBOURS, PARKS, PLANS, STATIONS, STREET_F, STREETS, Station, hasStation, toWorld,
 } from "../shared/game";
 import type { RoomSkin } from "../shared/themes";
 import type { Point } from "../shared/area";
@@ -439,15 +439,32 @@ function buildFloor(f: number, s: Stock, skin: RoomSkin, nameOf: (floor: number)
   const east = CORE.x1 + 1.02;
   const north = CORE.z0 - 0.02;
   const south = CORE.z1 + 1.02;
+  const stairMat = new THREE.MeshLambertMaterial({ color: 0x4a443c });
   if (hasStation(f, "up")) {
     plane(s.door, 1.5, 2.3, west, 1.15, 14.5, -Math.PI / 2);
     const up = nameOf(f + 1).name.slice(0, 20).toUpperCase();
     plane(text(`→ ${up}`, "#0b3a22", "#c9f5d8"), 2.2, 0.36, west, 2.55, 14.5, -Math.PI / 2);
+    plane(text("SEEDHI ↑", "#0f2d18", "#9ef0b0"), 1.35, 0.42, west - 0.85, 2.35, 13.2, -Math.PI / 2);
+    for (let i = 0; i < 9; i++) {
+      const step = new THREE.Mesh(s.cube, stairMat);
+      step.scale.set(1.25, 0.12, 0.42);
+      step.position.set(west - 0.55, 0.06 + i * 0.12, 13.4 + i * 0.11);
+      step.receiveShadow = true;
+      group.add(step);
+    }
   }
   if (hasStation(f, "down")) {
     plane(s.door, 1.5, 2.3, east, 1.15, 14.5, Math.PI / 2);
     const dn = nameOf(f - 1).name.slice(0, 20).toUpperCase();
     plane(text(`→ ${dn}`, "#0b3a22", "#c9f5d8"), 2.2, 0.36, east, 2.55, 14.5, Math.PI / 2);
+    plane(text("SEEDHI ↓", "#0f2d18", "#9ef0b0"), 1.35, 0.42, east + 1.85, 2.35, 15.6, Math.PI / 2);
+    for (let i = 0; i < 9; i++) {
+      const step = new THREE.Mesh(s.cube, stairMat);
+      step.scale.set(1.25, 0.12, 0.42);
+      step.position.set(east + 1.55, 0.06 + i * 0.12, 15.6 - i * 0.11);
+      step.receiveShadow = true;
+      group.add(step);
+    }
   }
   plane(s.liftFace, 1.8, 2.4, 22.5, 1.2, south, 0);
   plane(text("LIFT", "#141210", accent), 1.2, 0.36, 25.2, 1.92, south, 0);
@@ -482,6 +499,31 @@ function buildFloor(f: number, s: Stock, skin: RoomSkin, nameOf: (floor: number)
   }
   return { group, solids, lamps, signs, strips };
 }
+
+function buildStreetLevel(stock: ReturnType<typeof makeStock>): Level {
+  const group = new THREE.Group();
+  const solids: THREE.Object3D[] = [];
+  const s = stock;
+  const kit = new Kit();
+  const [ex, ez] = STATIONS.enter.cell;
+  kit.add(s.cube, s.metal, [3.2, 2.6, 0.45], [toWorld(ex), 1.3, ez + 0.6], true);
+  kit.add(s.cube, s.wood, [1.9, 0.5, 0.65], [toWorld(ex) - 3.5, 0.25, ez + 3.5], true);
+  kit.add(s.cube, s.wood, [1.9, 0.5, 0.65], [toWorld(ex) + 3.5, 0.25, ez + 3.5], true);
+  kit.finish(group, solids);
+  const plane = (mat: THREE.Material, w: number, h: number, x: number, y: number, z: number, ry = 0) => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = ry;
+    group.add(mesh);
+  };
+  const sign = (words: string, bg: string, fg: string) =>
+    new THREE.MeshBasicMaterial({ map: label(words, bg, fg) });
+  plane(sign("BUILDING — ANDAR JAO", "#1b3a22", "#b9ffd0"), 3.2, 0.55, toWorld(ex), 2.35, ez + 1.1);
+  plane(sign("COURTYARD — OSM STREETS", "#1a1c24", "#d6dce8"), 4.2, 0.5, toWorld(ex), 3.1, ez + 4, Math.PI);
+  const signs = [new THREE.Vector3(toWorld(ex), 2.5, ez + 1)];
+  return { group, solids, lamps: [], signs, strips: [] };
+}
+
 export function buildWorld(scene: THREE.Scene, skinOf: (f: number) => RoomSkin): World {
   const outside = buildOutside();
   const sky = buildSky();
@@ -503,7 +545,7 @@ export function buildWorld(scene: THREE.Scene, skinOf: (f: number) => RoomSkin):
   scene.add(sun.target, sun);
   const levels: (Level | undefined)[] = [];
   const builtAs: string[] = [];
-  let current = -1;
+  let current = -99;
   let power = false;
   let darkUntil = 0;
   const nameOf = (f: number) => (f >= 0 && f < FLOORS ? skinOf(f) : defaultSkin(Math.max(0, Math.min(FLOORS - 1, f))));
@@ -526,27 +568,30 @@ export function buildWorld(scene: THREE.Scene, skinOf: (f: number) => RoomSkin):
   return {
     solids: [],
     resetThemes() {
-      for (let i = 0; i < levels.length; i++) {
+      for (const key of Object.keys(levels)) {
+        const i = Number(key);
         const level = levels[i];
         if (!level) continue;
         scene.remove(level.group);
         levels[i] = undefined;
         builtAs[i] = "";
       }
-      if (current >= 0 && levels[current]) levels[current]!.group.visible = false;
-      current = -1;
+      if (levels[current]) levels[current]!.group.visible = false;
+      current = -99;
     },
     show(f) {
-      const label = nameOf(f).name;
+      const label = f === STREET_F ? "Connaught Courtyard" : nameOf(f).name;
       if (levels[f] && builtAs[f] !== label) {
         scene.remove(levels[f]!.group);
         levels[f] = undefined;
       }
       if (f === current) return;
-      if (current >= 0 && levels[current]) levels[current]!.group.visible = false;
+      if (levels[current]) levels[current]!.group.visible = false;
       let level = levels[f];
       if (!level) {
-        level = levels[f] = buildFloor(f, stock, nameOf(f), nameOf);
+        level = levels[f] = f === STREET_F
+          ? buildStreetLevel(stock)
+          : buildFloor(f, stock, nameOf(f), nameOf);
         builtAs[f] = label;
         scene.add(level.group);
       }
@@ -554,12 +599,11 @@ export function buildWorld(scene: THREE.Scene, skinOf: (f: number) => RoomSkin):
       current = f;
       this.solids = level.solids;
       activeStrips = level.strips;
-      // Every floor is drawn at height zero; the city moves down instead.
-      outside.position.y = -f * FLOOR_HEIGHT - 0.2;
+      outside.position.y = f === STREET_F ? 0 : -Math.max(0, f) * FLOOR_HEIGHT - 0.2;
       darkUntil = 0;
-      const tint = new THREE.Color(FLOOR_TINTS[f] ?? FLOOR_TINTS[0]);
-      hemi.color.lerpColors(new THREE.Color(0x6a7888), tint, 0.35);
-      hemi.groundColor.setHex(0x1a1412).lerp(tint, 0.08);
+      const tint = new THREE.Color(f === STREET_F ? 0x6b8f71 : FLOOR_TINTS[f] ?? FLOOR_TINTS[0]);
+      hemi.color.lerpColors(new THREE.Color(f === STREET_F ? 0x9ab0c4 : 0x6a7888), tint, f === STREET_F ? 0.5 : 0.35);
+      hemi.groundColor.setHex(0x1a1412).lerp(tint, 0.12);
     },
     setPower(on) {
       power = on;
@@ -580,7 +624,7 @@ export function buildWorld(scene: THREE.Scene, skinOf: (f: number) => RoomSkin):
     },
     update(now, eye, floor = current) {
       sky.mesh.position.set(eye.x, 0, eye.z);
-      const level = levels[floor >= 0 ? floor : current];
+      const level = levels[floor] ?? levels[current];
       if (!level) return;
       const closest = (a: THREE.Vector3, b: THREE.Vector3) => a.distanceToSquared(eye) - b.distanceToSquared(eye);
       level.lamps.sort(closest);
