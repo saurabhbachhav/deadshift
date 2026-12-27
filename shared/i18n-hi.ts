@@ -65,9 +65,23 @@ const S = {
   musicOn: { hi: "On", en: "On" },
   musicOff: { hi: "Off", en: "Off" },
   musicRoomNoteOn: {
-    hi: "Sad background music chalegi (host choice). SFX alag.",
-    en: "Sad background music plays for everyone (host). Gun and ambience SFX stay on.",
+    hi: "Lobby mein chill music, mission mein mood ke hisaab se track, jeet/haar pe chhota jingle. SFX alag.",
+    en: "Chill lobby music, a mission track that matches the mood, and a jingle when the match ends. SFX stay on.",
   },
+  moodTitle: { hi: "Game ka mood", en: "Game mood" },
+  moodHorror: { hi: "👻 Horror", en: "👻 Horror" },
+  moodFun: { hi: "🎉 Fun", en: "🎉 Fun" },
+  moodHorrorNote: {
+    hi: "Andhera, jump scares, udaas music — asli Deadshift.",
+    en: "Dark halls, jump scares, moody music — classic Deadshift.",
+  },
+  moodFunNote: {
+    hi: "Roshan office, koi jump scare nahi, mazedaar zombies, josh bhara music aur confetti!",
+    en: "Bright office, no jump scares, silly zombies, upbeat music and confetti!",
+  },
+  moodHostOnly: { hi: "Sirf host mood badal sakta hai.", en: "Only the host can change the mood." },
+  funCheerCard: { hi: "Shabaash! Access Card mil gaya", en: "Nice one! Access Card secured" },
+  funCheerPower: { hi: "Bijli wapas! Ab bahar niklo", en: "Power's back! Head for the exit" },
   musicRoomNoteOff: {
     hi: "Room music band — sirf game sounds.",
     en: "Room music off — only gameplay sounds.",

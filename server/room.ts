@@ -13,7 +13,8 @@ import { RoleId, ROLES, assignRoles } from "../shared/roles";
 import { assignRoomThemes, type RoomSkin } from "../shared/themes";
 import { canRestorePower, storyPhase } from "../shared/thriller";
 import {
-  BgmTrack, DEFAULT_BGM_ENABLED, DEFAULT_BGM_TRACK, DEFAULT_LOCALE, DEFAULT_TIME_OF_DAY, Locale, TimeOfDay,
+  BgmTrack, DEFAULT_BGM_ENABLED, DEFAULT_BGM_TRACK, DEFAULT_LOCALE, DEFAULT_MOOD, DEFAULT_TIME_OF_DAY, Locale, Mood, TimeOfDay,
+  isMood,
 } from "../shared/settings";
 
 const MAX_MOVE_SPEED = 12; // generous: covers sprint plus network jitter
@@ -71,6 +72,7 @@ export class Room {
   fuseProgress = 0;
   rooms: RoomSkin[] = [];
   timeOfDay: TimeOfDay = DEFAULT_TIME_OF_DAY;
+  mood: Mood = DEFAULT_MOOD;
   bgmTrack: BgmTrack = DEFAULT_BGM_TRACK;
   bgmEnabled = DEFAULT_BGM_ENABLED;
   locale: Locale = DEFAULT_LOCALE;
@@ -128,6 +130,7 @@ export class Room {
       case "start":
         if (id !== this.host || this.phase === "play") break;
         if (m.timeOfDay === "day" || m.timeOfDay === "night") this.timeOfDay = m.timeOfDay;
+        if (isMood(m.mood)) this.mood = m.mood;
         if (m.bgmTrack === "a" || m.bgmTrack === "b" || m.bgmTrack === "rotate") this.bgmTrack = m.bgmTrack;
         if (m.bgmEnabled === true || m.bgmEnabled === false) this.bgmEnabled = m.bgmEnabled;
         if (m.locale === "hi" || m.locale === "en") this.locale = m.locale;
@@ -138,6 +141,7 @@ export class Room {
         if (m.bgmEnabled === true || m.bgmEnabled === false) this.bgmEnabled = m.bgmEnabled;
         if (this.phase === "play") break;
         if (m.timeOfDay === "day" || m.timeOfDay === "night") this.timeOfDay = m.timeOfDay;
+        if (isMood(m.mood)) this.mood = m.mood;
         if (m.bgmTrack === "a" || m.bgmTrack === "b" || m.bgmTrack === "rotate") this.bgmTrack = m.bgmTrack;
         if (m.locale === "hi" || m.locale === "en") this.locale = m.locale;
         break;
@@ -831,6 +835,7 @@ export class Room {
       floor5Entered: this.floor5Entered,
       fuseProgress: r(this.fuseProgress),
       timeOfDay: this.timeOfDay,
+      mood: this.mood,
       bgmTrack: this.bgmTrack,
       bgmEnabled: this.bgmEnabled,
       locale: this.locale,

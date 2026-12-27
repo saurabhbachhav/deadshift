@@ -113,6 +113,13 @@ export class SadAmbientMusic {
     this.disposed = true;
   }
 
+  /** Crossfade out, then dispose. */
+  fadeOutAndDispose(sec: number) {
+    this.mode = "off";
+    this.fadeTo(0, sec);
+    setTimeout(() => this.dispose(), sec * 1000 + 100);
+  }
+
   private stopInternal(clearMode: boolean) {
     document.removeEventListener("visibilitychange", this.onVisibility);
     if (clearMode) this.mode = "off";

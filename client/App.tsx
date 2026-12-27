@@ -2,22 +2,24 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AREA } from "../shared/area";
-import type { BgmTrack, ClientMsg, ServerMsg, Snapshot, TimeOfDay, ZombieKind } from "../shared/game";
+import type { BgmTrack, ClientMsg, Mood, ServerMsg, Snapshot, TimeOfDay, ZombieKind } from "../shared/game";
 import { preloadCharacterModels } from "./characters";
 import { Game } from "./engine";
 import type { Hud } from "./hudTypes";
 import { normalizeSnapshot } from "./snapshot";
 import {
-  DEFAULT_BGM_ENABLED, DEFAULT_BGM_TRACK, DEFAULT_LOCALE, DEFAULT_TIME_OF_DAY, type Locale,
+  DEFAULT_BGM_ENABLED, DEFAULT_BGM_TRACK, DEFAULT_LOCALE, DEFAULT_MOOD, DEFAULT_TIME_OF_DAY, type Locale,
 } from "../shared/settings";
 import { isPersonalBgmMuted, setPersonalBgmMuted } from "./bgmPrefs";
-import { applyBgmFromSnap, stopSadMusic } from "./sound";
+import { applyBgmFromSnap, stopMusic } from "./sound";
 import { stopUiSpeech } from "./clickVoice";
 import { Home, HudView, Lobby, Lost, MatchStartOverlay, Paused, Results } from "./ui";
 
 export interface Kill { key: number; name: string; kind: ZombieKind }
 interface Session { id: string; code: string }
 
+/** Home screen borrows the look of the last room you were in. */
+const LAST_MOOD_KEY = "deadshift-last-mood";
 const UNREACHABLE = "We couldn't reach the game. Check your connection and try again.";
 
 export function App({ invite, shareOrigin }: { invite: string; shareOrigin: string | null }) {
@@ -45,7 +47,7 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
     const old = socket.current;
     socket.current = null; // Closing on purpose: the close handler ignores sockets that aren't current.
     old?.close();
-    stopSadMusic();
+    stopMusic();
     setSession(null);
     setSnap(null);
     setHud(null);
@@ -160,8 +162,17 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
       snap.bgmTrack ?? DEFAULT_BGM_TRACK,
       session.code,
       snap.bgmEnabled !== false,
+      snap.mood ?? DEFAULT_MOOD,
+      snap.result,
     );
-  }, [session, snap?.phase, snap?.timer, snap?.bgmTrack, snap?.bgmEnabled, snap?.twistId, personalBgmMute]);
+  }, [session, snap?.phase, snap?.timer, snap?.bgmTrack, snap?.bgmEnabled, snap?.mood, snap?.twistId, personalBgmMute]);
+
+  const mood = snap?.mood ?? DEFAULT_MOOD;
+  useEffect(() => {
+    if (session) localStorage.setItem(LAST_MOOD_KEY, mood);
+    document.body.dataset.mood = session ? mood : localStorage.getItem(LAST_MOOD_KEY) === "fun" ? "fun" : "horror";
+    return () => { delete document.body.dataset.mood; };
+  }, [session, mood]);
 
   useEffect(() => {
     if (phase === "lobby" || phase === "over") stopUiSpeech();
@@ -183,19 +194,20 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
     send({
       t: "start",
       timeOfDay: snap?.timeOfDay ?? DEFAULT_TIME_OF_DAY,
+      mood: snap?.mood ?? DEFAULT_MOOD,
       bgmTrack: snap?.bgmTrack ?? DEFAULT_BGM_TRACK,
       bgmEnabled: snap?.bgmEnabled ?? DEFAULT_BGM_ENABLED,
       locale: snap?.locale ?? DEFAULT_LOCALE,
     });
     game.current?.lock();
   };
-  const setOpts = (o: { timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; bgmEnabled?: boolean; locale?: Locale }) => {
+  const setOpts = (o: { timeOfDay?: TimeOfDay; mood?: Mood; bgmTrack?: BgmTrack; bgmEnabled?: boolean; locale?: Locale }) => {
     send({ t: "opts", ...o });
   };
   const togglePersonalBgm = (muted: boolean) => {
     setPersonalBgmMuted(muted);
     setPersonalBgmMute(muted);
-    if (muted) stopSadMusic();
+    if (muted) stopMusic();
   };
   const link = `${shareOrigin ?? (typeof location === "undefined" ? "" : location.origin)}/?room=${session.code}`;
   const me = snap?.players.find((p) => p.id === session.id);

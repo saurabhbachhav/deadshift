@@ -1,8 +1,19 @@
 # Background music (optional)
 
-The game ships with **two procedural** sad beds (Track A & B) — no files required.
+All music is **procedural** (Web Audio, written for this game) — no files are required and none are shipped.
 
-## Track A vs B (lobby)
+## What plays when
+
+| State | Fun mood | Horror mood |
+|-------|----------|-------------|
+| Lobby / results | Chill lo-fi loop (80 BPM, Fmaj7–Dm7–Gm7–C7, swung hats, soft keys) | Same chill loop |
+| Mission | Upbeat action loop (138 BPM, C–G–Am–F, four-on-the-floor, driving bass, arpeggio lead) | Original sad bed — Track A / B / Auto |
+| Win | Short "ta-da" fanfare, then the lobby loop fades back in | Same |
+| Loss | Soft "wah-wah-wah-waaah" sting, then the lobby loop | Same |
+
+States crossfade over ~1.5 s. The host's **Room music Off** and each player's **♪ My music** mute silence all of it.
+
+### Horror Track A vs B
 
 - **Track A** — melancholic pads + sparse piano plucks (default).
 - **Track B** — darker, lower string-like drones.
@@ -10,15 +21,18 @@ The game ships with **two procedural** sad beds (Track A & B) — no files requi
 
 ## Use your own licensed tracks
 
-If you have **rights** to use melancholic/cinematic audio (not ripped from YouTube/Spotify):
+Only use audio you have the **rights** to (not ripped from YouTube/Spotify). Drop any of these into `public/music/`:
 
-| File | Used when |
-|------|-----------|
-| `public/music/sad-bg.mp3` | Track A — set `USE_CUSTOM_BGM = true` in `client/ambientMusic.ts` |
-| `public/music/sad-bg2.mp3` | Track B — set `USE_CUSTOM_BGM_B = true` in `client/ambientMusic.ts` |
+| File | Replaces |
+|------|----------|
+| `lobby.mp3` | Chill lobby loop (looped) |
+| `mission.mp3` | Fun-mode mission loop (looped) |
+| `win.mp3` | Win fanfare (played once) |
+| `lose.mp3` | Loss sting (played once) |
+| `sad-bg.mp3` | Horror Track A — also set `USE_CUSTOM_BGM = true` in `client/ambientMusic.ts` |
+| `sad-bg2.mp3` | Horror Track B — also set `USE_CUSTOM_BGM_B = true` in `client/ambientMusic.ts` |
 
-Then rebuild: `npm run build && npm start`
+`lobby` / `mission` / `win` / `lose` are picked up automatically: the client checks whether the file exists and
+falls back to the synth when it doesn't. Then rebuild: `npm run build && npm start`.
 
-The game loops your files at a reduced level and ducks them under gunshots and scares.
-
-Do **not** commit copyrighted audio unless your team owns the license.
+Music ducks under gunshots. Do **not** commit copyrighted audio unless your team owns the license.

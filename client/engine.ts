@@ -4,6 +4,7 @@ import {
   WeaponId, ZOMBIES, ZombieKind, findUse, slide, toWorld,
 } from "../shared/game";
 import { disposeAudio, duckAmbience, play, playScare, setAmbienceStress, startAmbience } from "./sound";
+import { ZOMBIE_NAMES, pickLine, type TalkerId } from "../shared/zombieLines";
 import { Effects } from "./effects";
 import { DARK, FLOOR_TINTS, buildWorld, World } from "./world";
 import { MONDAY_MORNING, TWISTS, TwistModifiers } from "../shared/daily";
@@ -40,6 +41,10 @@ const BASE_SPRINT = 7.5;
 const BASE_TORCH = 75;
 const BASE_TORCH_RANGE = 30;
 const BASE_FOG = 0.05;
+/** Fun mode: light haze only, warm sky, colourful floor tint in the fog. */
+const FUN_FOG = 0.0075;
+const FUN_SKY = 0xbfd8e8;
+const FUN_FOG_TINT = 0.5;
 export type { Hud } from "./hudTypes";
 type Actor = MateActor;
 
@@ -74,6 +79,10 @@ export class Game {
   private haunt!: HauntFx;
   private guide = new SecurityGuide();
   private torchMul = 1;
+  private fun = false;
+  private funLight = new THREE.HemisphereLight(0xfff0d8, 0xffc6e4, 0);
+  private lastPopLine: string | undefined;
+  private popClearAt = 0;
   private lastFloor = 0;
   private mates = new Map<string, Actor>();
   private localBody: Actor | null = null;
@@ -171,13 +180,20 @@ export class Game {
     this.torch.shadow.bias = -0.002;
     this.torch.shadow.normalBias = 0.03;
     this.scene.add(this.mateLight);
+    this.scene.add(this.funLight);
     this.camera.add(this.torch, this.torch.target, this.dangerRim);
     this.dangerRim.position.set(0.15, -0.05, -0.4);
     this.scene.add(this.camera);
     this.stopAmbience = startAmbience();
     this.scares = new ScareScheduler({
-      scream: () => { this.voice.scream(0.85); playScare("scream"); return true; },
+      scream: () => {
+        if (this.fun) return this.sillyPop();
+        this.voice.scream(0.85);
+        playScare("scream");
+        return true;
+      },
       lightsCut: () => {
+        if (this.fun) return this.sillyPop();
         this.world.blackout(performance.now() + 5000);
         this.torchDipUntil = performance.now() + 900;
         playScare("lightsCut");
@@ -186,11 +202,13 @@ export class Game {
       lunge: () => {
         const close = (this.snap?.zombies ?? []).some((z) => z.f === this.f && Math.hypot(z.x - this.x, z.z - this.z) < 8);
         if (!close) return false;
+        if (this.fun) return this.sillyPop();
         playScare("lunge");
         play("burst", 0.7);
         return true;
       },
       whisper: () => {
+        if (this.fun) return this.sillyPop();
         playScare("whisper");
         return true;
       },
@@ -425,15 +443,8 @@ export class Game {
     const prev = this.f;
     this.f = f;
     this.world.show(f);
-    const day = this.snap?.timeOfDay === "day";
-    const fog = this.scene.fog as THREE.FogExp2;
-    const tintF = f >= 0 ? f : 0;
-    fog.color.set(day ? 0x8a9aaa : DARK).lerp(new THREE.Color(f === STREET_F ? 0x6b8f71 : FLOOR_TINTS[tintF] ?? FLOOR_TINTS[0]), day ? 0.35 : 0.2);
-    if (this.snap) {
-      const day = this.snap.timeOfDay === "day";
-      const base = (day ? 0.011 : BASE_FOG) * this.twist.fog;
-      fog.density = f === STREET_F ? base * 0.72 : base;
-    }
+    this.tintFog(f);
+    if (this.snap) (this.scene.fog as THREE.FogExp2).density = this.fogDensity(f);
     if (this.playing && prev !== f) {
       const name = f === STREET_F ? "Connaught Courtyard" : (this.roomSkins[f]?.name ?? COMPANIES[f]?.name ?? "this zone");
       const locale = this.snap?.locale === "hi" ? "hi" : "en";
@@ -455,19 +466,24 @@ export class Game {
 
   private zombieSpawning(m: Extract<ServerMsg, { t: "zombieSpawning" }>) {
     const now = performance.now();
-    if (m.waveLead) this.onSubtitle?.({ text: "Something's coming...", speaker: "SECURITY" });
-    const light = new THREE.PointLight(0xff1a10, 0, 7, 2.4);
+    if (m.waveLead) {
+      if (this.fun) this.sillyPop(m.kind);
+      else this.onSubtitle?.({ text: "Something's coming...", speaker: "SECURITY" });
+    }
+    const light = new THREE.PointLight(this.fun ? 0xffb020 : 0xff1a10, 0, 7, 2.4);
     light.position.set(m.x, 1.15, m.z);
     const here = m.f === this.f;
     light.intensity = here ? 2.4 : 0.45;
     this.scene.add(light);
     this.spawnMarks.set(m.id, { light, until: now + m.warnMs, f: m.f });
-    if (here) {
+    if (here && this.fun) {
+      play("door", 0.42);
+    } else if (here) {
       play("scareSting", 0.6);
       play("door", 0.42);
       this.shake = Math.min(1, this.shake + 0.22);
       this.setHud({ doorAt: now });
-    } else {
+    } else if (!this.fun) {
       play("scareSting", 0.22);
     }
   }
@@ -488,6 +504,12 @@ export class Game {
   }
 
   private scare(m: Extract<ServerMsg, { t: "scare" }>) {
+    if (this.fun) {
+      if (m.kind === "door") play("door", 0.5);
+      else this.sillyPop(m.kind === "stalker" ? "stalker" : undefined);
+      this.scares.notify();
+      return;
+    }
     const now = performance.now();
     const volume = Math.max(0.25, 1 - Math.hypot(m.x - this.x, m.z - this.z) / 30);
     if (m.kind === "blackout") {
@@ -505,6 +527,12 @@ export class Game {
   }
 
   storyScare(kind: "blackout" | "whisper" | "stalker" | "door") {
+    if (this.fun) {
+      if (kind === "door") play("door", 0.6);
+      else this.sillyPop(kind === "stalker" ? "stalker" : undefined);
+      this.scares.notify();
+      return;
+    }
     const now = performance.now();
     if (kind === "blackout") {
       this.world.blackout(now + 5000);
@@ -528,19 +556,50 @@ export class Game {
     this.applyTimeOfDay(s);
   }
 
+  /** Fun mode is always lit, whatever the time of day: bright office, no vignette, light haze. */
   private applyTimeOfDay(s: Snapshot) {
-    const day = s.timeOfDay === "day";
+    const wasFun = this.fun;
+    this.fun = s.mood === "fun";
+    const day = s.timeOfDay === "day" || this.fun;
     this.world.setTimeOfDay(day);
     this.haunt.setNight(!day);
     this.gfx.setNight(!day);
-    this.scene.background = new THREE.Color(day ? 0x7a8a96 : DARK);
-    this.renderer.toneMappingExposure = day ? 1.58 : 1.25;
-    this.torchMul = day ? 0.42 : 1;
+    this.scene.background = new THREE.Color(this.fun ? FUN_SKY : day ? 0x7a8a96 : DARK);
+    this.renderer.toneMappingExposure = this.fun ? 1.72 : day ? 1.58 : 1.25;
+    this.torchMul = this.fun ? 0.3 : day ? 0.42 : 1;
+    this.funLight.intensity = this.fun ? 0.85 : 0;
     const fog = this.scene.fog;
-    if (fog && "density" in fog) {
-      const base = (day ? 0.011 : BASE_FOG) * this.twist.fog;
-      fog.density = base;
-    }
+    if (fog && "density" in fog) fog.density = this.fun ? this.fogDensity(this.f) : (day ? 0.011 : BASE_FOG) * this.twist.fog;
+    if (wasFun !== this.fun) this.tintFog(this.f);
+  }
+
+  private fogDensity(f: number) {
+    const day = this.snap?.timeOfDay === "day";
+    const base = (this.fun ? FUN_FOG : day ? 0.011 : BASE_FOG) * this.twist.fog;
+    return f === STREET_F ? base * 0.72 : base;
+  }
+
+  private tintFog(f: number) {
+    const fog = this.scene.fog as THREE.FogExp2;
+    const day = this.snap?.timeOfDay === "day";
+    const tint = new THREE.Color(f === STREET_F ? 0x6b8f71 : FLOOR_TINTS[Math.max(0, f)] ?? FLOOR_TINTS[0]);
+    if (this.fun) fog.color.set(FUN_SKY).lerp(tint, FUN_FOG_TINT);
+    else fog.color.set(day ? 0x8a9aaa : DARK).lerp(tint, day ? 0.35 : 0.2);
+  }
+
+  /** Fun-mode stand-in for a jump scare: an office zombie says something silly. */
+  private sillyPop(kind?: TalkerId): boolean {
+    const who: TalkerId = kind ?? (["intern", "runner", "stalker"] as const)[Math.floor(Math.random() * 3)];
+    const line = pickLine(who, !!this.snap?.isMonday, Math.random, this.lastPopLine);
+    this.lastPopLine = line;
+    this.onSubtitle?.({ text: line, speaker: ZOMBIE_NAMES[who].toUpperCase() });
+    play("pickup", 0.35);
+    const at = performance.now();
+    this.popClearAt = at;
+    setTimeout(() => {
+      if (this.popClearAt === at) this.onSubtitle?.(null);
+    }, 4000);
+    return true;
   }
 
   private applySnapshot(s: Snapshot) {
@@ -618,8 +677,13 @@ export class Game {
         playZombieDeath(a);
         this.corpses.push({ actor: a, since: performance.now() });
         const p = a.group.position;
-        this.fx.burst(new THREE.Vector3(p.x, 1.2 * a.group.scale.x, p.z), 0x7a1010, 22, 3.2);
-        addBloodDecal(this.scene, p.x, p.z, this.bloodDecals);
+        const at = new THREE.Vector3(p.x, 1.2 * a.group.scale.x, p.z);
+        if (this.fun) {
+          for (const c of [0xff6b6b, 0xffd93d, 0x6bcb77, 0x4d96ff]) this.fx.burst(at, c, 8, 3.6);
+        } else {
+          this.fx.burst(at, 0x7a1010, 22, 3.2);
+          addBloodDecal(this.scene, p.x, p.z, this.bloodDecals);
+        }
       }
     });
     for (const z of s.zombies) {

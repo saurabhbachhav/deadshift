@@ -84,6 +84,21 @@ test("host can disable room music in lobby and toggle it during play", () => {
   assert.equal(snap?.bgmEnabled, true);
 });
 
+test("only the host picks the room mood, and only before the match", () => {
+  const { room, inbox } = setup(["a", "b"]);
+  assert.equal(room.mood, "horror");
+  room.handle("b", { t: "opts", mood: "fun" });
+  assert.equal(room.mood, "horror");
+  room.handle("a", { t: "opts", mood: "fun" });
+  assert.equal(room.mood, "fun");
+  room.handle("a", { t: "start", mood: "fun" });
+  room.handle("a", { t: "opts", mood: "horror" });
+  assert.equal(room.mood, "fun", "mood is locked during play");
+  room.sendSnapshot();
+  const snap = inbox.filter((m) => "t" in m && m.t === "snap" && "mood" in m).at(-1) as { mood: string } | undefined;
+  assert.equal(snap?.mood, "fun");
+});
+
 test("only the host can start", () => {
   const { room } = setup(["a", "b"]);
   room.handle("b", { t: "start" });

@@ -22,12 +22,12 @@ import { ROLES } from "../shared/roles";
 import { lobbyBriefing, ThrillerState, canRestorePower, hudWhisper, resultsCopy } from "../shared/thriller";
 import type { RoomSkin } from "../shared/themes";
 import { ZOMBIE_NAMES } from "../shared/zombieLines";
-import { BGM_LABELS, TIME_LABELS, type BgmTrack, type Locale, type TimeOfDay } from "../shared/settings";
+import { BGM_LABELS, TIME_LABELS, type BgmTrack, type Locale, type Mood, type TimeOfDay } from "../shared/settings";
 import { LOCALE_LABELS, t, type StringKey } from "../shared/i18n-hi";
 import { drawMinimap } from "./minimap";
 import type { Kill } from "./App";
 import { Hud, PLAYER_COLORS } from "./hudTypes";
-import { play } from "./sound";
+import { play, playCheer } from "./sound";
 
 /** Quiet UI ticks — uses existing synthesized SFX, no new assets. */
 const uiTap = () => { play("creak", 0.1); };
@@ -64,6 +64,29 @@ const nextTokenFloor = (snap: Snapshot) => {
   for (let f = 1; f < FLOORS; f++) if (!snap.cards.includes(f)) return f;
   return -1;
 };
+
+const CONFETTI_COLORS = ["#ff6b6b", "#ffd93d", "#6bcb77", "#4d96ff", "#c77dff", "#ff9f1c"];
+
+/** Pure-CSS confetti burst; remount with a new key to fire again. */
+function Confetti({ pieces = 60 }: { pieces?: number }) {
+  const bits = useMemo(() => Array.from({ length: pieces }, (_, i) => ({
+    left: Math.random() * 100,
+    delay: Math.random() * 0.5,
+    dur: 1.8 + Math.random() * 1.4,
+    spin: Math.random() * 720 - 360,
+    color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+  })), [pieces]);
+  return (
+    <div className="confetti" aria-hidden="true">
+      {bits.map((b, i) => (
+        <i key={i} style={{
+          left: `${b.left}%`, background: b.color, animationDelay: `${b.delay}s`, animationDuration: `${b.dur}s`,
+          ["--spin" as string]: `${b.spin}deg`,
+        }} />
+      ))}
+    </div>
+  );
+}
 
 function Bar({ value, className = "" }: { value: number; className?: string }) {
   return (
@@ -147,7 +170,7 @@ const controlRows = (locale: Locale): [string, StringKey][] => [
 
 export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
   snap: Snapshot; me: PlayerSnap; code: string; link: string; onStart: () => void; onLeave: () => void;
-  onOpts: (o: { timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; bgmEnabled?: boolean; locale?: Locale }) => void;
+  onOpts: (o: { timeOfDay?: TimeOfDay; mood?: Mood; bgmTrack?: BgmTrack; bgmEnabled?: boolean; locale?: Locale }) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const field = useRef<HTMLInputElement>(null);
@@ -180,6 +203,12 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
     onOpts({ bgmEnabled });
   };
   const roomMusicOn = snap.bgmEnabled !== false;
+  const pickMood = (mood: Mood) => {
+    if (!isHost) return;
+    uiTap();
+    onOpts({ mood });
+  };
+  const fun = snap.mood === "fun";
   const pickLocale = (locale: Locale) => {
     if (!isHost) return;
     uiTap();
@@ -197,8 +226,24 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
       <div className="panel lobby">
         <header className="lobby-header">
           <p className="brand-mark">Deadshift</p>
-          <p className="lobby-tagline">Ten minutes. Every floor. Get out together.</p>
+          <p className="lobby-tagline">
+            {fun ? "Ten minutes. Every floor. Out-wit the office zombies together!" : "Ten minutes. Every floor. Get out together."}
+          </p>
         </header>
+        <section className="mood-picker" aria-labelledby="mood-title">
+          <h2 id="mood-title">{t(loc, "moodTitle")}</h2>
+          <div className="mood-options" role="radiogroup" aria-labelledby="mood-title">
+            {(["horror", "fun"] as Mood[]).map((m) => (
+              <button key={m} type="button" role="radio" aria-checked={snap.mood === m}
+                className={`mood-option mood-option--${m}${snap.mood === m ? " on" : ""}`}
+                disabled={!isHost} onClick={() => pickMood(m)}>
+                <strong>{t(loc, m === "fun" ? "moodFun" : "moodHorror")}</strong>
+                <span>{t(loc, m === "fun" ? "moodFunNote" : "moodHorrorNote")}</span>
+              </button>
+            ))}
+          </div>
+          {!isHost && <p className="note subtle">{t(loc, "moodHostOnly")}</p>}
+        </section>
         <div className="lobby-grid">
           <article className="lobby-card lobby-card--code">
             <h2>Room code</h2>
@@ -336,8 +381,8 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
               ))}
             </dl>
             <p className="note subtle">{t(loc, "controlsHint")}</p>
-            <p className="note" title="Hard horror — fewer zombies than before, extra ammo/medkits. Lobby door leads to the courtyard.">
-              Hard horror — fairer stock. E at lobby for courtyard. Stairs marked SEEDHI. Headphones recommended.
+            <p className="note" title="Fewer zombies than before, extra ammo/medkits. Lobby door leads to the courtyard.">
+              {fun ? "Fun mode — same mission, friendlier office." : "Hard horror — fairer stock."} E at lobby for courtyard. Stairs marked SEEDHI. Headphones recommended.
             </p>
           </article>
         </div>
@@ -541,9 +586,36 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine, personalBg
   }, [snap, me, beacon]);
   const cover = me.status === "up" ? Math.min(1, me.hp / MAX_HP) : 0;
   const outbreak = hud.outbreakLevel ?? 0;
+  const fun = snap.mood === "fun";
+  const [cheer, setCheer] = useState<{ key: number; text: string } | null>(null);
+  const power = snap.power;
+  const wasPowered = useRef(power);
+  useEffect(() => {
+    if (!fun || !hud.cardToastAt || performance.now() - hud.cardToastAt > 1500) return;
+    playCheer();
+    setCheer({ key: hud.cardToastAt, text: t(loc, "funCheerCard") });
+  }, [fun, hud.cardToastAt, loc]);
+  useEffect(() => {
+    const was = wasPowered.current;
+    wasPowered.current = power;
+    if (!fun || !power || was) return;
+    playCheer();
+    setCheer({ key: performance.now(), text: t(loc, "funCheerPower") });
+  }, [fun, power, loc]);
+  useEffect(() => {
+    if (!cheer) return;
+    const id = window.setTimeout(() => setCheer(null), 3200);
+    return () => window.clearTimeout(id);
+  }, [cheer]);
   return (
-    <div className={`hud gta-hud${snap.timeOfDay === "night" ? " night" : " day"}`}>
-      {snap.timeOfDay === "night" && <div className="haunt-vignette" aria-hidden="true" />}
+    <div className={`hud gta-hud${snap.timeOfDay === "night" && !fun ? " night" : " day"}`}>
+      {snap.timeOfDay === "night" && !fun && <div className="haunt-vignette" aria-hidden="true" />}
+      {cheer && (
+        <div key={cheer.key}>
+          <Confetti pieces={40} />
+          <p className="fun-cheer" role="status">🎉 {cheer.text}</p>
+        </div>
+      )}
       {guideLine && (
         <div
           className={`cctv-feed hud-interactive${cctvOpen ? "" : " cctv-feed--collapsed"}`}
@@ -836,6 +908,7 @@ export function Results({ snap, me, onStart, onLeave }: {
   const twist = twistOf(snap);
   return (
     <main className={`screen over ${snap.result === "escaped" ? "won" : ""}`}>
+      {snap.mood === "fun" && snap.result === "escaped" && <Confetti pieces={120} />}
       <div className="panel">
         <h1>{copy?.headline ?? fallbackTitle}</h1>
         <p className="results-hi" role="status">{resultsMissionHi(snap.result, snap.result === "escaped")}</p>

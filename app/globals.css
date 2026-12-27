@@ -544,3 +544,142 @@ tr.you { background: #ffffff0d; font-weight: 700; }
   pointer-events: none;
   white-space: nowrap;
 }
+
+/* ---- Mood picker (both moods) ---- */
+.mood-picker { display: grid; gap: .5rem; }
+.mood-picker h2 { margin: 0; }
+.mood-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.mood-option {
+  display: grid; gap: .25rem; text-align: left; padding: .85rem 1rem; border-radius: 12px;
+  border: 2px solid var(--card-border); background: var(--card-bg); color: var(--text);
+  transition: transform .12s, border-color .15s, box-shadow .15s;
+}
+.mood-option strong { font: 700 1.35rem/1.1 var(--display); }
+.mood-option span { font-size: .85rem; color: var(--dim); }
+.mood-option:not(:disabled):hover { transform: translateY(-2px); }
+.mood-option:disabled { cursor: default; }
+.mood-option--horror.on { border-color: var(--red); box-shadow: 0 0 0 3px #ff3b2f33, 0 0 24px #ff3b2f33; }
+.mood-option--fun.on { border-color: #ffb020; box-shadow: 0 0 0 3px #ffd93d55, 0 0 24px #ffb02044; }
+
+/* ---- Confetti + cheer (Fun mode) ---- */
+.confetti { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 30; }
+.confetti i {
+  position: absolute; top: -4vh; width: .55rem; height: .9rem; border-radius: 2px;
+  animation-name: confetti-fall; animation-timing-function: cubic-bezier(.25,.6,.5,1); animation-fill-mode: both;
+}
+@keyframes confetti-fall {
+  0% { transform: translate3d(0, 0, 0) rotate(0); opacity: 1; }
+  100% { transform: translate3d(2rem, 108vh, 0) rotate(var(--spin, 360deg)); opacity: .9; }
+}
+.hud .fun-cheer {
+  left: 50%; top: 32%; transform: translateX(-50%); z-index: 31; padding: .55rem 1.2rem; border-radius: 999px;
+  font: 700 1.5rem/1.2 var(--display); color: #2b2d42; text-shadow: none; white-space: nowrap;
+  background: linear-gradient(90deg, #ffd93d, #ff9f1c); box-shadow: 0 8px 30px #ff9f1c66;
+  animation: fun-pop 3.2s ease-out both;
+}
+@keyframes fun-pop {
+  0% { transform: translateX(-50%) scale(.6); opacity: 0; }
+  10% { transform: translateX(-50%) scale(1.08); opacity: 1; }
+  18%, 85% { transform: translateX(-50%) scale(1); opacity: 1; }
+  100% { transform: translateX(-50%) translateY(-1rem) scale(.95); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .confetti { display: none; }
+  .hud .fun-cheer { animation-duration: .01s; animation-fill-mode: none; }
+}
+
+/* ---- Fun mood: friendly palette. Horror keeps the defaults above. ---- */
+body[data-mood="fun"] {
+  --ink: #fff7ea;
+  --red: #ff6b6b;
+  --green: #6bcb77;
+  --amber: #ffb020;
+  --cctv-glow: #7dd3fc;
+  --panel: #fffdf8f5;
+  --line: #e4e7f2;
+  --card-bg: #ffffff;
+  --card-border: #e8eaf6;
+}
+/* Overlays on the 3D view stay light text; panels switch to dark-on-light. */
+body[data-mood="fun"] .screen { background: linear-gradient(135deg, #ffe9a8d9, #ffc8dad9 50%, #b8e8ffd9); }
+body[data-mood="fun"] .screen .panel {
+  --text: #2b2d42; --dim: #5f6483; color: var(--text);
+  border: 0; border-radius: 20px; overflow: hidden;
+  background: linear-gradient(90deg, #ff6b6b, #ffd93d, #6bcb77, #4d96ff, #c77dff) top / 100% 6px no-repeat, var(--panel);
+  box-shadow: 0 24px 60px #7a4b8a33;
+}
+body[data-mood="fun"] .brand-mark {
+  font-size: 2.6rem; font-weight: 700; letter-spacing: .02em;
+  background: linear-gradient(90deg, #ff6b6b, #ff9f1c, #6bcb77, #4d96ff, #c77dff);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  display: inline-block; transform: rotate(-2deg);
+}
+body[data-mood="fun"] .brand-mark::after { content: " 🎉"; -webkit-text-fill-color: initial; }
+body[data-mood="fun"] .lobby-card { border-radius: 14px; box-shadow: 0 4px 14px #5060a014; }
+body[data-mood="fun"] .lobby-card h2 { color: #7a5cc4; }
+body[data-mood="fun"] .big-code { color: #4d96ff; text-shadow: none; }
+body[data-mood="fun"] .share input { background: #f4f6fc; border-radius: 8px; color: var(--text); }
+body[data-mood="fun"] .roster li { border-bottom-color: #eef0f7; }
+body[data-mood="fun"] .daily-twist { background: linear-gradient(135deg, #fff4d6, #ffe4ef); border-color: #ffd0a8; }
+body[data-mood="fun"] .roles-legend { color: #4a4f6a; }
+body[data-mood="fun"] .mission-lobby-steps li { background: #f7f8fd; border-color: #e6e9f5; }
+body[data-mood="fun"] .mission-lobby-steps p { color: #4a4f6a; }
+body[data-mood="fun"] .mission-step-click:hover,
+body[data-mood="fun"] .mission-step-click:focus-visible { background: #fff1c7; }
+body[data-mood="fun"] .control-group { background: #f7f8fd; border-color: #e6e9f5; }
+body[data-mood="fun"] .chip { border-color: #d5d9ea; background: #fff; }
+body[data-mood="fun"] .chip.on { border-color: #ffb020; background: #fff1c7; box-shadow: none; }
+body[data-mood="fun"] .chip:not(:disabled):hover { border-color: #4d96ff; background: #eef5ff; }
+body[data-mood="fun"] .screen kbd { background: #fff; color: var(--text); border-color: #c5cadf; }
+body[data-mood="fun"] .waiting { color: #b7791f; border-color: #ffd08a; border-radius: 10px; }
+body[data-mood="fun"] .btn { border-radius: 12px; }
+body[data-mood="fun"] .btn.cta {
+  background: linear-gradient(180deg, #ffb347, #ff7b54);
+  box-shadow: 0 4px 0 #c4512e, 0 0 28px #ff9f1c55;
+}
+body[data-mood="fun"] .btn.cta:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ffc36b, #ff8c66);
+  box-shadow: 0 4px 0 #c4512e, 0 0 36px #ff9f1c77;
+}
+body[data-mood="fun"] .btn.dark { background: #5b6bd6; box-shadow: 0 4px 0 #3a47a3; color: #fff; }
+body[data-mood="fun"] .btn.dark:hover:not(:disabled) { background: #6b7be6; }
+body[data-mood="fun"] th, body[data-mood="fun"] td { border-bottom-color: #eef0f7; }
+body[data-mood="fun"] tr.you { background: #fff6d6; }
+body[data-mood="fun"] .over { background: linear-gradient(135deg, #d6e4ffd9, #f3d9ffd9); }
+body[data-mood="fun"] .over.won { background: linear-gradient(135deg, #fff1a8e0, #c8f7d4e0 50%, #b8e8ffe0); }
+body[data-mood="fun"] .over h1 { color: #7a5cc4; }
+body[data-mood="fun"] .over.won h1 { color: #2f9e44; }
+
+/* Fun HUD: same layout, friendlier accents. */
+body[data-mood="fun"] .hud { text-shadow: 0 1px 3px #0009; }
+body[data-mood="fun"] .story-line { background: #2b2d42cc; border: 2px solid #ffd93d; border-radius: 999px; }
+body[data-mood="fun"] .story-line small { color: #ffd93d; opacity: 1; }
+body[data-mood="fun"] .outbreak-label { color: #ffd93d; }
+body[data-mood="fun"] .outbreak-stars li { border-radius: 50%; transform: none; }
+body[data-mood="fun"] .outbreak-stars li.lit { background: linear-gradient(180deg, #ffd93d, #ff9f1c); box-shadow: 0 0 10px #ffd93d99; }
+body[data-mood="fun"] .cctv-feed {
+  background: linear-gradient(165deg, #1e2a4af0, #2b2d42f5); border-color: #7dd3fc88; border-radius: 10px; filter: none;
+}
+body[data-mood="fun"] .cctv-feed::before, body[data-mood="fun"] .cctv-feed::after { display: none; }
+body[data-mood="fun"] .cctv-text { color: #e8f4ff; text-shadow: none; }
+body[data-mood="fun"] .bgm-personal { background: #2b2d42d9; border-color: #7dd3fc66; border-radius: 10px; }
+body[data-mood="fun"] .minimap { border-radius: 12px; box-shadow: 0 0 0 2px #ffd93d99, 0 8px 24px #0006; }
+body[data-mood="fun"] .film-grain { opacity: 0 !important; }
+
+/* Home screen after a Fun room: sunny doors, friendly sign-in card. */
+body[data-mood="fun"] .doors {
+  background:
+    linear-gradient(90deg, #ffffff55, transparent 30%, transparent 70%, #ffffff66),
+    linear-gradient(120deg, #ffe29a, #ffb8c9 45%, #a8dcff);
+  animation: none;
+}
+body[data-mood="fun"] .title h1 {
+  background: linear-gradient(90deg, #ff6b6b, #ff9f1c, #6bcb77, #4d96ff, #c77dff);
+  -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none;
+  transform: rotate(-2deg);
+}
+body[data-mood="fun"] .title .tagline { color: #c2410c; text-shadow: none; }
+body[data-mood="fun"] .title p { color: #2b2d42; text-shadow: none; }
+body[data-mood="fun"] .title .floor-led { background: #fff; border-color: #ffd93d; color: #ff9f1c; text-shadow: none; }
+body[data-mood="fun"] .memo { background: #fffdf8; border-radius: 18px; border-top-color: #ffb020; box-shadow: 0 24px 60px #7a4b8a33; transform: rotate(-.6deg); }
+body[data-mood="fun"] .memo input { border-bottom-color: #ffb020; }

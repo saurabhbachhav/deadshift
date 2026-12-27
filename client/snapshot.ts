@@ -17,6 +17,7 @@ export function normalizeSnapshot(raw: Snapshot): Snapshot {
     zombies: Array.isArray(raw.zombies) ? raw.zombies : [],
     locale: localeFromSnap((raw as Snapshot).locale ?? DEFAULT_LOCALE),
     timeOfDay: raw.timeOfDay === "day" ? "day" : "night",
+    mood: raw.mood === "fun" ? "fun" : "horror",
     bgmTrack: raw.bgmTrack === "b" || raw.bgmTrack === "rotate" ? raw.bgmTrack : "a",
     bgmEnabled: raw.bgmEnabled !== false,
   };

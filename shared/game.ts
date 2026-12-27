@@ -7,8 +7,8 @@ import type { RoleId } from "./roles";
 import type { StoryPhase } from "./thriller";
 import type { TwistId } from "./daily";
 import type { RoomSkin } from "./themes";
-import type { BgmTrack, Locale, TimeOfDay } from "./settings";
-export type { BgmTrack, Locale, TimeOfDay } from "./settings";
+import type { BgmTrack, Locale, Mood, TimeOfDay } from "./settings";
+export type { BgmTrack, Locale, Mood, TimeOfDay } from "./settings";
 
 export * from "./building";
 export type { RoleId } from "./roles";
@@ -81,6 +81,8 @@ export interface Snapshot {
   fuseProgress: number;
   /** Lobby + match lighting preset. */
   timeOfDay: TimeOfDay;
+  /** Horror (original) or Fun (bright, comedic, upbeat music). Host picks in lobby. */
+  mood: Mood;
   /** Background music choice (client resolves rotate). */
   bgmTrack: BgmTrack;
   /** Room background music (host). SFX and ambience still play. */
@@ -120,8 +122,8 @@ export type ServerMsg =
 
 export type ClientMsg =
   | { t: "join"; name: string; code: string | null }
-  | { t: "start"; timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; bgmEnabled?: boolean; locale?: Locale }
-  | { t: "opts"; timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; bgmEnabled?: boolean; locale?: Locale }
+  | { t: "start"; timeOfDay?: TimeOfDay; mood?: Mood; bgmTrack?: BgmTrack; bgmEnabled?: boolean; locale?: Locale }
+  | { t: "opts"; timeOfDay?: TimeOfDay; mood?: Mood; bgmTrack?: BgmTrack; bgmEnabled?: boolean; locale?: Locale }
   | { t: "move"; f: number; x: number; z: number; yaw: number; sprint?: boolean }
   | { t: "shoot"; yaw: number; pitch: number; hits: { id: number; head: boolean }[] }
   | { t: "reload" }

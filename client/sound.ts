@@ -2,8 +2,9 @@
 
 import { BgmVariant, SadAmbientMusic } from "./ambientMusic";
 import { isPersonalBgmMuted } from "./bgmPrefs";
-import { BgmTrack, resolveBgmVariant } from "../shared/settings";
-import type { Phase } from "../shared/game";
+import { BgmTrack, Mood, resolveBgmVariant } from "../shared/settings";
+import type { Phase, Result } from "../shared/game";
+import { LoopKind, MusicLoop, playCheer, playSting } from "./audio/moodMusic";
 import { disposeBus, isMuted, setMasterVolume as setBusVolume, setMuted as setBusMuted, getMasterVolume } from "./audio/bus";
 import { HorrorAmbience } from "./audio/ambience";
 import { playSfx, SfxName, stepForFloor, StepSurface } from "./audio/sfx";
@@ -34,6 +35,7 @@ export function play(name: SoundName, volume = 1, floorOrSurface?: number | Step
   }
   if (ok && DUCK_SFX.has(name)) {
     sadMusic?.duck(name === "pistol" || name === "smg" || name === "rifle" ? 140 : 220);
+    moodLoop?.duck(name === "pistol" || name === "smg" || name === "rifle" ? 140 : 220, 0.3);
     ambience?.duck(name === "pistol" || name === "smg" ? 120 : 200);
   }
   return ok;
@@ -65,29 +67,68 @@ export function startSadMusic(mode: "lobby" | "play", variant: BgmVariant = sadV
   sadMusic.start(mode);
 }
 
-/** Keep procedural/file bed aligned with lobby track choice (and rotate). */
+const CROSSFADE_SEC = 1.5;
+let moodLoop: MusicLoop | null = null;
+let lastMusicPhase: Phase | undefined;
+
+function setLoop(kind: LoopKind, delay = 0) {
+  if (moodLoop?.kind === kind) return;
+  moodLoop?.stop(CROSSFADE_SEC);
+  moodLoop = new MusicLoop(kind);
+  moodLoop.start(CROSSFADE_SEC, delay);
+}
+
+function stopLoop(fade = CROSSFADE_SEC) {
+  moodLoop?.stop(fade);
+  moodLoop = null;
+}
+
+/**
+ * Lobby and results: chill loop. Mission: upbeat loop in Fun mode, the original sad bed (track choice, rotate)
+ * in Horror mode. Entering results plays a win or lose sting first.
+ */
 export function applyBgmFromSnap(
   phase: Phase | undefined,
   timer: number,
   track: BgmTrack,
   roomCode: string,
   roomBgmEnabled: boolean,
+  mood: Mood,
+  result: Result | null,
 ) {
+  const from = lastMusicPhase;
+  lastMusicPhase = phase;
   if (!roomBgmEnabled || isPersonalBgmMuted()) {
-    stopSadMusic();
+    stopMusic();
     return;
   }
-  const variant = resolveBgmVariant(track, roomCode, timer);
-  const mode: "lobby" | "play" = phase === "play" ? "play" : "lobby";
-  if (sadMusic && sadVariant === variant) {
-    sadMusic.setMode(mode);
+  if (phase === "play" && mood === "horror") {
+    stopLoop();
+    const variant = resolveBgmVariant(track, roomCode, timer);
+    if (sadMusic && sadVariant === variant) {
+      sadMusic.setMode("play");
+      return;
+    }
+    startSadMusic("play", variant);
     return;
   }
-  startSadMusic(mode, variant);
+  if (sadMusic) {
+    sadMusic.fadeOutAndDispose(CROSSFADE_SEC);
+    sadMusic = null;
+  }
+  if (phase === "play") return setLoop("mission");
+  if (phase === "over" && from === "play") {
+    stopLoop(0.4);
+    const len = playSting(result === "escaped" ? "win" : "lose");
+    return setLoop("lobby", len + 0.5);
+  }
+  setLoop("lobby");
 }
 
-export function setSadMusicMode(mode: "lobby" | "play") {
-  sadMusic?.setMode(mode);
+/** Silences all background music (room off, personal mute, leaving). */
+export function stopMusic() {
+  stopSadMusic();
+  stopLoop(0.4);
 }
 
 export function stopSadMusic() {
@@ -95,14 +136,19 @@ export function stopSadMusic() {
   sadMusic = null;
 }
 
+/** Fun-mode objective cheer. */
+export { playCheer };
+
 export function setMasterVolume(v: number) {
   setBusVolume(v);
   sadMusic?.refreshVolume();
+  moodLoop?.refreshVolume();
 }
 
 export function setMuted(m: boolean) {
   setBusMuted(m);
   sadMusic?.refreshVolume();
+  moodLoop?.refreshVolume();
 }
 
 /** Low office drone + HVAC; returns stop + stress updater. */
@@ -129,6 +175,8 @@ export function disposeAudio() {
   ambience?.dispose();
   ambience = null;
   stopSadMusic();
+  stopLoop(0);
+  lastMusicPhase = undefined;
   disposeBus();
 }
 
