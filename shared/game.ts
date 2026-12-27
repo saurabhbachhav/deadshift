@@ -92,6 +92,17 @@ export type ServerMsg =
   | { t: "took"; id: string; kind: ItemKind; f: number }
   | { t: "power" }
   | { t: "scare"; kind: "blackout" | "burst" | "stalker" | "door"; f: number; x: number; z: number }
+  | {
+      t: "zombieSpawning";
+      id: number;
+      kind: ZombieKind;
+      f: number;
+      x: number;
+      z: number;
+      warnMs: number;
+      /** First spawn of a wave — client may show a short English subtitle. */
+      waveLead?: boolean;
+    }
   | Snapshot;
 
 export type ClientMsg =

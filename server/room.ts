@@ -1,6 +1,7 @@
 import {
   BLEED_SECONDS,   CARDS, Cell, ClientMsg, FLOORS, Item, ItemKind, MAP_W, MATCH_SECONDS, MAX_AMMO, MAX_HP, PLAYER_RADIUS,
   Phase, PlayerSnap, RETURN_SECONDS, REVIVE_SECONDS, Result, SPOTS, STARTS, STATIONS, STREET_F, ServerMsg, Station, TOP, WEAPONS,
+  hasStation,
   spotsFor,
   WeaponId, ZOMBIES, ZombieKind, ZombieSnap, blocked, clearPath, distances, findUse, lineOfSight, slide,
   solid, squadAtExit, toCell, toWorld,
@@ -14,8 +15,14 @@ import { BgmTrack, DEFAULT_BGM_TRACK, DEFAULT_LOCALE, DEFAULT_TIME_OF_DAY, Local
 
 const MAX_MOVE_SPEED = 12; // generous: covers sprint plus network jitter
 const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
-const STALKER_FIRST = 75;
-const STALKER_AWAY = 50;
+const STALKER_FIRST = 118;
+const STALKER_AWAY = 72;
+const SPAWN_WARN_MS = 2800;
+const STALKER_WARN_MS = 4200;
+const WAVE_REST_MIN = 9;
+const WAVE_REST_MAX = 15;
+const INTRA_WAVE_MIN = 3.1;
+const INTRA_WAVE_MAX = 4.6;
 const FUSE_HOLD_SECONDS = 2;
 
 interface Player extends Omit<PlayerSnap, "weapon" | "mag" | "reloading"> {
@@ -27,6 +34,10 @@ interface Player extends Omit<PlayerSnap, "weapon" | "mag" | "reloading"> {
   using: boolean;
 }
 interface Zombie extends ZombieSnap { hp: number; awake: boolean; nextAttack: number }
+interface PendingZombie extends ZombieSnap {
+  hp: number;
+  activatesAt: number;
+}
 
 const pick = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
 const fullMags = () =>
@@ -52,9 +63,15 @@ export class Room {
   private progressKey = "";
   private lastProgressAt = 0;
   private nextId = 1;
-  private spawnIn = 0;
   private scareIn = 0;
   private stalkerIn = 0;
+  private pendingZombies: PendingZombie[] = [];
+  /** Seconds until the next wave begins (when no spawns queued). */
+  private waveRest = 11;
+  /** Spawns left in the current wave (1–3). */
+  private waveQueue = 0;
+  private nextSpawnIn = 0;
+  private waveLeadPending = false;
   private fields = Array.from({ length: FLOORS }, (_, f) => distances(f, []));
   private streetField = distances(STREET_F, []);
   /** Which way zombies on each floor head: 0 when players are there, otherwise up or down the stairs. */
@@ -155,7 +172,11 @@ export class Room {
     this.timer = MATCH_SECONDS;
     this.daily = dailyFor(new Date());
     this.rooms = assignRoomThemes(this.daily.seed, this.code);
-    this.spawnIn = 10;
+    this.pendingZombies = [];
+    this.waveRest = 11;
+    this.waveQueue = 0;
+    this.nextSpawnIn = 0;
+    this.waveLeadPending = false;
     this.scareIn = 32;
     this.stalkerIn = STALKER_FIRST * this.daily.twist.modifiers.bossDelay;
     for (const p of this.players.values()) {
@@ -203,7 +224,7 @@ export class Room {
       const kitCount = Math.max(1, Math.round((1 + Math.floor(squad / 4)) * kitMod));
       for (let i = 0; i < ammoCount; i++) lay("ammo");
       for (let i = 0; i < kitCount; i++) lay("medkit");
-      const sleepers = f === 0 ? 0 : 3 + Math.max(0, squad - 1); // hard theme, easier baseline than before
+      const sleepers = f === 0 ? 0 : 2 + Math.floor(squad / 2);
       for (let i = 0; i < sleepers; i++) this.addZombie("intern", f, next(), false);
     }
     const streetSpots = shuffled(spotsFor(STREET_F), rng).slice(0, 8);
@@ -391,12 +412,16 @@ export class Room {
     this.noteProgress();
     this.broadcast({ t: "power" });
     for (const z of this.zombies.values()) z.awake = true;
-    for (let i = 0; i < 4 + this.players.size * 2; i++) this.addZombie(Math.random() < 0.4 ? "runner" : "intern", 0, pick(SPOTS[0]), false);
-    for (let i = 0; i < 2 + this.players.size; i++) {
-      const cell = pick(spotsFor(STREET_F));
-      this.addZombie(Math.random() < 0.35 ? "runner" : "intern", STREET_F, cell, true);
+    const lobbyDoors = (["exit", "lift", "street", "up", "down"] as Station[]).filter((s) => hasStation(0, s));
+    for (let i = 0; i < Math.min(3, 1 + Math.floor(this.players.size / 2)); i++) {
+      const st = lobbyDoors[i % lobbyDoors.length];
+      if (!st) continue;
+      this.scheduleSpawn(Math.random() < 0.3 ? "runner" : "intern", 0, STATIONS[st].cell, SPAWN_WARN_MS + i * 1100, { scare: "door" });
     }
-    this.spawnIn = 2.5;
+    const streetCell = this.doorSpawnCell(STREET_F) ?? pick(spotsFor(STREET_F));
+    this.scheduleSpawn(Math.random() < 0.25 ? "runner" : "intern", STREET_F, streetCell, SPAWN_WARN_MS, { scare: "door" });
+    this.waveRest = WAVE_REST_MAX + 4;
+    this.waveQueue = 0;
   }
 
   private updateFuse(dt: number) {
@@ -493,42 +518,163 @@ export class Room {
     return nearest ? pick(spots.sort((a, b) => steps(a) - steps(b)).slice(0, 8)) : pick(spots);
   }
 
-  private addZombie(kind: ZombieKind, f: number, [cx, cz]: Cell, awake = true) {
-    const id = this.nextId++;
+  private zombieHp(kind: ZombieKind) {
     const squad = kind === "stalker" ? 1 + (this.players.size - 1) * 0.4 : 1;
-    let hp = ZOMBIES[kind].hp * squad * (1 + (this.elapsed / MATCH_SECONDS) * 0.5);
+    let hp = ZOMBIES[kind].hp * squad * (1 + (this.elapsed / MATCH_SECONDS) * 0.45);
     if (kind === "stalker") hp *= this.daily.twist.modifiers.bossSpeed;
-    this.zombies.set(id, { id, kind, f, x: toWorld(cx), z: toWorld(cz), yaw: Math.random() * 6.28, hp: Math.round(hp), awake, nextAttack: 0 });
+    return Math.round(hp);
   }
 
-  /** More zombies, faster ones and more scares as the clock runs down. */
-  private pressure(dt: number) {
-    const squad = this.standing;
+  /** Sleeping zombies placed with loot — no door warning. */
+  private addZombie(kind: ZombieKind, f: number, [cx, cz]: Cell, awake = true) {
+    const id = this.nextId++;
+    this.zombies.set(id, {
+      id, kind, f, x: toWorld(cx), z: toWorld(cz), yaw: Math.random() * 6.28,
+      hp: this.zombieHp(kind), awake, nextAttack: 0,
+    });
+  }
+
+  private maxAwakeZombies() {
     const late = this.elapsed / MATCH_SECONDS;
     const extra = this.players.size - 1;
-    const { runnerChance, spawnRate } = this.daily.twist.modifiers;
-    this.spawnIn -= dt;
-    if (this.spawnIn <= 0) {
-      this.spawnIn = (((6.2 - late * 4.2) * (this.power ? 0.5 : 1)) / (1 + extra * 0.35)) / spawnRate;
-      const awake = [...this.zombies.values()].filter((z) => z.awake).length;
-      const { f } = pick(squad);
-      const cell = awake < Math.min(30, 8 + late * 14 + extra * 3) ? this.hiddenSpot(f) : null;
-      const runP = Math.min(1, (0.18 + late * 0.5) * runnerChance);
-      if (cell) this.addZombie(Math.random() < runP ? "runner" : "intern", f, cell);
+    const { spawnRate } = this.daily.twist.modifiers;
+    const cap = 2 + late * 5 + extra * 0.75;
+    const scaled = spawnRate > 1.2 ? cap + 1 : cap;
+    return Math.min(10, Math.round(scaled));
+  }
+
+  private livingThreatCount() {
+    const awake = [...this.zombies.values()].filter((z) => z.awake).length;
+    return awake + this.pendingZombies.length + this.waveQueue;
+  }
+
+  /** Elevator, stairs, street, or lobby doors — never on top of a player. */
+  private doorSpawnCell(f: number): Cell | null {
+    const here = this.standing.filter((p) => p.f === f);
+    const stations: Station[] = [];
+    if (f === STREET_F) stations.push("enter");
+    else if (f === 0) stations.push("street", "exit", "lift", "up", "down");
+    else {
+      stations.push("up", "down");
+      if (hasStation(f, "lift")) stations.push("lift");
     }
+    const candidates = stations
+      .filter((s) => hasStation(f, s))
+      .map((s) => STATIONS[s].cell)
+      .filter(([cx, cz]) => {
+        const wx = toWorld(cx);
+        const wz = toWorld(cz);
+        return here.every((p) => Math.hypot(p.x - wx, p.z - wz) > 6.5);
+      });
+    if (candidates.length) return pick(candidates);
+    return this.hiddenSpot(f);
+  }
+
+  private activatePending() {
+    const now = this.now();
+    for (let i = this.pendingZombies.length - 1; i >= 0; i--) {
+      const p = this.pendingZombies[i];
+      if (p.activatesAt > now) continue;
+      this.zombies.set(p.id, {
+        id: p.id, kind: p.kind, f: p.f, x: p.x, z: p.z, yaw: p.yaw,
+        hp: p.hp, awake: true, nextAttack: 0,
+      });
+      this.pendingZombies.splice(i, 1);
+    }
+  }
+
+  private scheduleSpawn(
+    kind: ZombieKind,
+    f: number,
+    cell: Cell,
+    warnMs: number,
+    opts?: { waveLead?: boolean; scare?: "door" | "stalker" | "burst" },
+  ) {
+    const id = this.nextId++;
+    const x = toWorld(cell[0]);
+    const z = toWorld(cell[1]);
+    this.pendingZombies.push({
+      id, kind, f, x, z, yaw: Math.random() * 6.28,
+      hp: this.zombieHp(kind), activatesAt: this.now() + warnMs,
+    });
+    this.broadcast({
+      t: "zombieSpawning",
+      id,
+      kind,
+      f,
+      x,
+      z,
+      warnMs,
+      waveLead: opts?.waveLead,
+    });
+    if (opts?.scare === "stalker") this.broadcast({ t: "scare", kind: "stalker", f, x, z });
+    else if (opts?.scare === "burst") this.broadcast({ t: "scare", kind: "burst", f, x, z });
+    else if (opts?.scare === "door") this.broadcast({ t: "scare", kind: "door", f, x, z });
+  }
+
+  private tryWaveSpawn(waveLead: boolean) {
+    const squad = this.standing;
+    if (!squad.length) return;
+    const { f } = pick(squad);
+    const cell = this.doorSpawnCell(f);
+    if (!cell) return;
+    const late = this.elapsed / MATCH_SECONDS;
+    const { runnerChance } = this.daily.twist.modifiers;
+    const runP = Math.min(0.55, (0.12 + late * 0.38) * runnerChance);
+    const kind: ZombieKind = Math.random() < runP ? "runner" : "intern";
+    this.scheduleSpawn(kind, f, cell, SPAWN_WARN_MS, { waveLead, scare: "door" });
+  }
+
+  private beginWaveIfReady() {
+    if (this.livingThreatCount() >= this.maxAwakeZombies()) {
+      this.waveRest = 4 + Math.random() * 3;
+      return;
+    }
+    this.waveQueue = 1 + Math.floor(Math.random() * 3);
+    this.waveLeadPending = true;
+    this.nextSpawnIn = 0.35;
+  }
+
+  /** Waves of 1–3 with rests; stalker is rare and telegraphed. */
+  private pressure(dt: number) {
+    const squad = this.standing;
+    this.activatePending();
+
+    if (this.waveQueue > 0) {
+      this.nextSpawnIn -= dt;
+      if (this.nextSpawnIn <= 0) {
+        this.tryWaveSpawn(this.waveLeadPending);
+        this.waveLeadPending = false;
+        this.waveQueue--;
+        this.nextSpawnIn = this.waveQueue > 0
+          ? INTRA_WAVE_MIN + Math.random() * (INTRA_WAVE_MAX - INTRA_WAVE_MIN)
+          : 0;
+        if (this.waveQueue === 0) this.waveRest = WAVE_REST_MIN + Math.random() * (WAVE_REST_MAX - WAVE_REST_MIN);
+      }
+    } else {
+      this.waveRest -= dt;
+      if (this.waveRest <= 0) this.beginWaveIfReady();
+    }
+
     this.scareIn -= dt;
     if (this.scareIn <= 0) {
-      this.scareIn = 34 + Math.random() * 28;
-      this.blackout(pick(squad).f, 1);
+      this.scareIn = 40 + Math.random() * 32;
+      if (squad.length) this.blackout(pick(squad).f, 1);
     }
-    if (![...this.zombies.values()].some((z) => z.kind === "stalker")) {
+
+    const stalkerLive = [...this.zombies.values(), ...this.pendingZombies].some((z) => z.kind === "stalker");
+    if (!stalkerLive) {
       this.stalkerIn -= dt;
-      let f = pick(squad).f;
-      if (this.floor5Entered && !this.hasFloor5Artifact) f = FLOOR5_INDEX;
-      const cell = this.stalkerIn <= 0 ? this.hiddenSpot(f) : null;
-      if (cell) {
-        this.addZombie("stalker", f, cell);
-        this.broadcast({ t: "scare", kind: "stalker", f, x: toWorld(cell[0]), z: toWorld(cell[1]) });
+      if (this.stalkerIn <= 0 && squad.length) {
+        let f = pick(squad).f;
+        if (this.floor5Entered && !this.hasFloor5Artifact) f = FLOOR5_INDEX;
+        const cell = this.doorSpawnCell(f);
+        if (cell) {
+          this.scheduleSpawn("stalker", f, cell, STALKER_WARN_MS, { waveLead: true, scare: "stalker" });
+          this.stalkerIn = STALKER_AWAY * this.daily.twist.modifiers.bossDelay;
+        } else {
+          this.stalkerIn = 8;
+        }
       }
     }
   }
@@ -536,17 +682,17 @@ export class Room {
   private blackout(f: number, runners: number) {
     this.broadcast({ t: "scare", kind: "blackout", f, x: 0, z: 0 });
     for (let i = 0; i < runners; i++) {
-      const cell = this.hiddenSpot(f, true);
+      const cell = this.doorSpawnCell(f) ?? this.hiddenSpot(f, true);
       if (!cell) return;
-      this.addZombie("runner", f, cell);
-      if (i === 0) this.broadcast({ t: "scare", kind: "burst", f, x: toWorld(cell[0]), z: toWorld(cell[1]) });
+      const delay = SPAWN_WARN_MS + i * 900;
+      this.scheduleSpawn("runner", f, cell, delay, { scare: i === 0 ? "burst" : "door" });
     }
   }
 
   /** Taking a keycard kills the lights and brings company. */
   private ambush(p: Player) {
     for (const z of this.zombies.values()) if (z.f === p.f) z.awake = true;
-    this.blackout(p.f, 1 + Math.ceil(this.players.size / 2));
+    this.blackout(p.f, 1 + Math.ceil(this.players.size / 3));
   }
 
   private updateZombies(dt: number) {
