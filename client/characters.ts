@@ -2,13 +2,6 @@ import * as THREE from "three";
 import { GLTF, GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import { ZOMBIES, ZombieKind, ZombieState } from "../shared/game";
-import { ZombieActor, ZombieMats, animateZombie } from "./zombieMesh";
-import {
-  applyBillboardVisualState,
-  bobBillboard,
-  buildZombieBillboard,
-  preloadZombieBillboardTexture,
-} from "./zombieBillboard";
 
 /** Inner model faces +Z; gameplay yaw faces −Z at rotation 0. */
 const MODEL_YAW_OFFSET = Math.PI;
@@ -32,6 +25,17 @@ export interface MateActor {
   tyaw: number;
   glb?: GlbAnim;
   glbMode: boolean;
+}
+
+/** Rigged GLB zombie. The model is attached as soon as a zombie GLB is loaded. */
+export interface ZombieActor {
+  group: THREE.Group;
+  id: number;
+  kind: ZombieKind;
+  tx: number;
+  tz: number;
+  tyaw: number;
+  glb?: GlbAnim;
 }
 
 interface GlbAnim {
@@ -64,13 +68,18 @@ export function preloadCharacterModels(): Promise<void> {
       });
     loadPromise = Promise.all([
       tryLoad(MODEL_PATHS.player),
-      preloadZombieBillboardTexture().catch(() => undefined),
-    ]).then(([p]) => {
+      tryLoad(MODEL_PATHS.zombieBlender),
+      tryLoad(MODEL_PATHS.zombie),
+    ]).then(([p, zb, z]) => {
       playerGltf = p;
+      zombieBlenderGltf = zb;
+      zombieGltf = z;
       if (!p && !loadWarned) {
         loadWarned = true;
         console.warn("[Deadshift] Player model load failed; using procedural meshes until GLB is available.");
       }
+      if (!zb) console.warn("[Deadshift] zombie-blender.glb failed to load; using the Xbot zombie.");
+      if (!zb && !z) console.error("[Deadshift] No zombie model could be loaded.");
     });
   }
   return loadPromise;
@@ -190,34 +199,67 @@ const BLENDER_KIND_TINT: Record<ZombieKind, { color: number; strength: number }>
   stalker: { color: 0x202022, strength: 0.55 },
 };
 
-/** Skinned GLB zombie (Blender model first, Xbot second). Faces +Z, matching server zombie yaw. */
-function buildGlbZombie(gltf: GLTF, kind: ZombieKind, id: number, blender: boolean): ZombieWithGlb {
-  const group = new THREE.Group();
+/** Per-zombie skin/cloth tints so a crowd never looks copy-pasted. */
+const VARIATION_TINTS = [0xb8c4a0, 0xd0c4a4, 0xa8b0b4, 0xc4b0a8, 0xffffff];
+
+function isEyeMaterial(m: THREE.Material) {
+  return m.name.toLowerCase().includes("eye");
+}
+
+/** Fresnel rim added to emissive so silhouettes read in dark corridors; colour is driven per state. */
+function addRim(m: THREE.MeshStandardMaterial) {
+  const rim = { value: new THREE.Color(0x000000) };
+  m.userData.rim = rim;
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uRim = rim;
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform vec3 uRim;")
+      .replace(
+        "#include <emissivemap_fragment>",
+        "#include <emissivemap_fragment>\ntotalEmissiveRadiance += uRim * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);",
+      );
+  };
+  m.customProgramCacheKey = () => "deadshift-zombie-rim";
+}
+
+/** Skinned GLB zombie (Blender model first, Xbot second) added to `group`. Faces +Z, matching server zombie yaw. */
+function attachGlbZombie(group: THREE.Group, gltf: GLTF, kind: ZombieKind, id: number, blender: boolean): GlbAnim {
   const root = cloneSkinned(gltf.scene) as THREE.Group;
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const mats = [o.material].flat().map((m) => m.clone());
+    o.material = mats.length === 1 ? mats[0] : mats;
+  });
   if (blender) {
+    const tint = BLENDER_KIND_TINT[kind];
+    const vary = new THREE.Color(VARIATION_TINTS[id % VARIATION_TINTS.length]);
     root.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
-      o.material = [o.material].flat().map((m) => m.clone());
-      if (o.material.length === 1) o.material = o.material[0];
+      for (const m of [o.material].flat()) {
+        if (!(m instanceof THREE.MeshStandardMaterial) || isEyeMaterial(m)) continue;
+        if (tint.strength > 0) m.color.lerp(new THREE.Color(tint.color), tint.strength);
+        m.color.multiply(vary);
+      }
     });
-    const tint = BLENDER_KIND_TINT[kind];
-    if (tint.strength > 0) {
-      root.traverse((o) => {
-        if (!(o instanceof THREE.Mesh)) return;
-        for (const m of [o.material].flat()) {
-          if (m instanceof THREE.MeshStandardMaterial && !m.name.toLowerCase().includes("eye")) m.color.lerp(new THREE.Color(tint.color), tint.strength);
-        }
-      });
-    }
   } else {
-    normalizeHumanScale(root);
+    normalizeHumanScale(root, 1.8);
     zombieTint(root, kind);
   }
-  prepareSkinned(root);
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    o.frustumCulled = false;
+    for (const m of [o.material].flat()) {
+      if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+      m.userData.baseColor = m.color.clone();
+      m.userData.baseEmissive = m.emissiveIntensity;
+      if (!isEyeMaterial(m)) addRim(m);
+    }
+  });
   group.add(root);
-  group.scale.setScalar(ZOMBIES[kind].scale);
-  group.userData.zombieGroup = true;
-  group.userData.glbShared = true;
+  const jitter = 0.94 + (((id * 37) % 13) / 12) * 0.12;
+  group.scale.setScalar(ZOMBIES[kind].scale * jitter);
   const headY = blender ? BLENDER_HEAD_Y : 1.45;
   root.traverse((o) => {
     if (o instanceof THREE.Mesh) o.userData = { zombie: id, headY };
@@ -239,23 +281,7 @@ function buildGlbZombie(gltf: GLTF, kind: ZombieKind, id: number, blender: boole
     idle.play();
     idle.time = (id * 0.53) % idle.getClip().duration;
   }
-  const glb: GlbAnim = { mixer, idle, walk, run: walk, attack, death, state: "idle" };
-
-  return {
-    group,
-    legs: [],
-    arms: [],
-    torso: root.children[0] as THREE.Mesh,
-    headMeshes: [],
-    id,
-    kind,
-    shamble: id * 0.37,
-    speedWobble: 0.85 + (id % 7) * 0.04,
-    tx: 0,
-    tz: 0,
-    tyaw: 0,
-    glb,
-  };
+  return { mixer, idle, walk, run: walk, attack, death, state: "idle" };
 }
 
 /** Headshot test for skinned zombies: hit point height in the zombie group's local space. */
@@ -318,36 +344,53 @@ function buildBoxMate(group: THREE.Group, color: string) {
   return { legs, arms };
 }
 
-export function applyZombieVisualState(group: THREE.Group, state: ZombieState, kind?: ZombieKind) {
-  if (group.userData.billboard && kind) {
-    applyBillboardVisualState(group, kind, state);
-    group.visible = true;
-    return;
-  }
+const GHOST_TINT = new THREE.Color(0x9fb2bc);
+const STATE_LOOK: Record<ZombieState, { opacity: number; ghost: number; rim: number; eyes: number }> = {
+  dormant: { opacity: 0.62, ghost: 0.55, rim: 0x2e4c58, eyes: 0.25 },
+  alert: { opacity: 0.86, ghost: 0.22, rim: 0x4a1410, eyes: 0.6 },
+  hunt: { opacity: 1, ghost: 0, rim: 0x3a0c08, eyes: 1 },
+};
+
+/** Dormant/alert zombies are a translucent, desaturated version of the same 3D model. */
+export function applyZombieVisualState(group: THREE.Group, state: ZombieState) {
   group.visible = true;
+  group.userData.wantState = state;
   if (group.userData.visState === state) return;
-  group.userData.visState = state;
-  const ghost = state === "dormant";
-  const alert = state === "alert";
+  const look = STATE_LOOK[state];
+  let applied = false;
   group.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || o.userData.zombie === undefined) return;
-    const mats = [o.material].flat();
-    for (const m of mats) {
-      if (!m || !(m instanceof THREE.Material)) continue;
-      m.transparent = ghost || alert;
-      m.opacity = ghost ? 0.5 : alert ? 0.78 : 1;
-      m.depthWrite = !ghost;
-      if (m instanceof THREE.MeshStandardMaterial && m.name.toLowerCase().includes("eye")) {
-        m.emissiveIntensity = ghost ? 0.7 : alert ? 1.6 : 2.6;
+    for (const m of [o.material].flat()) {
+      if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+      applied = true;
+      const transparent = look.opacity < 1;
+      if (m.transparent !== transparent) m.needsUpdate = true;
+      m.transparent = transparent;
+      m.opacity = look.opacity;
+      if (isEyeMaterial(m)) {
+        m.emissiveIntensity = (m.userData.baseEmissive ?? 1) * look.eyes;
+        continue;
       }
-      m.needsUpdate = true;
+      if (m.userData.baseColor) m.color.copy(m.userData.baseColor).lerp(GHOST_TINT, look.ghost);
+      m.userData.rim?.value.setHex(look.rim);
     }
   });
+  if (applied) group.userData.visState = state;
 }
 
-export function buildZombieCharacter(_mats: ZombieMats, kind: ZombieKind, id: number): ZombieActor {
-  const actor = buildZombieBillboard(kind, id);
-  actor.group.userData.billboard = true;
+export function buildZombieCharacter(kind: ZombieKind, id: number): ZombieActor {
+  const group = new THREE.Group();
+  group.userData.zombieGroup = true;
+  group.userData.glbShared = true;
+  const actor: ZombieActor = { group, id, kind, tx: 0, tz: 0, tyaw: 0 };
+  const attach = () => {
+    const gltf = zombieBlenderGltf ?? zombieGltf;
+    if (!gltf || actor.glb || group.userData.disposed) return;
+    actor.glb = attachGlbZombie(group, gltf, kind, id, gltf === zombieBlenderGltf);
+    if (group.userData.wantState) applyZombieVisualState(group, group.userData.wantState);
+  };
+  if (zombieBlenderGltf || zombieGltf) attach();
+  else void preloadCharacterModels().then(attach);
   return actor;
 }
 
@@ -385,43 +428,33 @@ export function animateMate(a: MateActor, moving: boolean, sprinting: boolean, d
   if (a.legs[1]) a.legs[1].rotation.x = -swing * 0.55;
 }
 
-type ZombieWithGlb = ZombieActor & { glb?: GlbAnim };
-
 /** Same reach the server uses before a hunting zombie hurts a player. */
 export function zombieReach(kind: ZombieKind) {
   return 1.1 + ZOMBIES[kind].scale * 0.3;
 }
 
+/** dormant: idle, or a slow shamble while roaming; alert: idle while turning; hunt: walk/attack. */
 export function animateZombieCharacter(
-  a: ZombieWithGlb,
+  a: ZombieActor,
   moving: boolean,
-  now: number,
   dt: number,
   state: ZombieState = "hunt",
   inReach = false,
 ) {
-  const huntMove = state === "hunt" && moving;
-  if (a.billboard) {
-    bobBillboard(a.group, huntMove, now, a.shamble);
-    return;
+  if (!a.glb) return;
+  if (a.glb.state !== "death") {
+    const attacking = state === "hunt" && inReach && !!a.glb.attack;
+    const walking = state !== "alert" && moving;
+    const next: GlbAnim["state"] = attacking ? "attack" : walking ? "walk" : "idle";
+    const speed = attacking
+      ? 1000 / ZOMBIES[a.kind].every
+      : walking
+        ? (state === "hunt" ? THREE.MathUtils.clamp(ZOMBIES[a.kind].speed / 1.3, 0.6, 2.4) : 0.6) * (0.9 + (a.id % 5) * 0.04)
+        : 1;
+    setGlbState(a.glb, next, speed);
   }
-  if (a.glb) {
-    if (a.glb.state !== "death") {
-      const attacking = state === "hunt" && inReach && !!a.glb.attack;
-      const walking = state !== "dormant" && moving;
-      const next: GlbAnim["state"] = attacking ? "attack" : walking ? "walk" : "idle";
-      const speed = attacking
-        ? 1000 / ZOMBIES[a.kind].every
-        : walking
-          ? (state === "hunt" ? THREE.MathUtils.clamp(ZOMBIES[a.kind].speed / 1.3, 0.6, 2.4) : 0.6) * (0.9 + (a.id % 5) * 0.04)
-          : 1;
-      setGlbState(a.glb, next, speed);
-    }
-    a.glb.mixer.update(dt);
-    a.group.position.y = 0;
-    return;
-  }
-  animateZombie(a, huntMove, now, dt);
+  a.glb.mixer.update(dt);
+  a.group.position.y = 0;
 }
 
 export function playMateDeath(a: MateActor) {
@@ -429,14 +462,14 @@ export function playMateDeath(a: MateActor) {
   setGlbState(a.glb, "death", 1);
 }
 
-export function playZombieDeath(a: ZombieWithGlb) {
+export function playZombieDeath(a: ZombieActor) {
   if (!a.glb?.death) return;
   setGlbState(a.glb, "death", 1);
 }
 
 export function disposeCharacterActor(a: { group: THREE.Group; label?: THREE.Sprite; glb?: GlbAnim }) {
-  const g = (a as MateActor).glb;
-  g?.mixer.stopAllAction();
+  a.group.userData.disposed = true;
+  a.glb?.mixer.stopAllAction();
   a.label?.material.map?.dispose();
   a.label?.material.dispose();
   const sharedGeometry = !!a.group.userData.glbShared;

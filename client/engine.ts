@@ -15,7 +15,6 @@ import { StoryBeats } from "./storyBeats";
 import { attachBodyRifle, buildPickupStapler } from "./gunMesh";
 import { ViewModel } from "./viewmodel";
 import type { RoomSkin } from "../shared/themes";
-import type { ZombieActor } from "./zombieMesh";
 import {
   animateMate,
   animateZombieCharacter,
@@ -29,12 +28,12 @@ import {
   preloadCharacterModels,
   zombieReach,
   type MateActor,
+  type ZombieActor,
 } from "./characters";
 import { HauntFx, addBloodDecal } from "./hauntFx";
 import { SecurityGuide } from "./securityGuide";
 import { GfxPost, type GfxQuality } from "./postprocess";
 import { PLAYER_COLORS, type Hud } from "./hudTypes";
-import { faceBillboardToCamera, isBillboardHeadHit } from "./zombieBillboard";
 
 const WALK = 5;
 const BASE_SPRINT = 7.5;
@@ -67,8 +66,6 @@ export class Game {
   private world: World;
   private fx: Effects;
   private materials = new Map<number, THREE.MeshLambertMaterial>();
-  private eyes = new THREE.MeshBasicMaterial({ color: 0xb81808, fog: false });
-  private bloodMat = new THREE.MeshLambertMaterial({ color: 0x5c0d0d });
   private haloGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private shadowGeo = new THREE.CircleGeometry(0.5, 16).rotateX(-Math.PI / 2);
   private shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false });
@@ -328,19 +325,8 @@ export class Game {
   }
 
   private buildZombie(kind: ZombieKind, id: number): ZombieActor {
-    const actor = buildZombieCharacter(
-      { mat: (c) => this.mat(c), eyes: this.eyes, blood: this.bloodMat },
-      kind,
-      id,
-    );
+    const actor = buildZombieCharacter(kind, id);
     this.addShadow(actor.group);
-    actor.group.traverse((o) => {
-      if (o instanceof THREE.Mesh) {
-        o.castShadow = true;
-        o.frustumCulled = false;
-      }
-    });
-    actor.group.frustumCulled = false;
     this.scene.add(actor.group);
     return actor;
   }
@@ -639,7 +625,7 @@ export class Game {
     for (const z of s.zombies) {
       if (z.f !== this.f) continue;
       const a = this.zombies.get(z.id);
-      if (a) applyZombieVisualState(a.group, z.state, z.kind);
+      if (a) applyZombieVisualState(a.group, z.state);
     }
     const others = s.players.filter((p) => p.id !== this.myId && p.f === this.f);
     const color = (id: string) => PLAYER_COLORS[s.players.findIndex((p) => p.id === id) % PLAYER_COLORS.length];
@@ -805,8 +791,7 @@ export class Game {
       if (!hit) continue;
       const zombie = hit.object.userData.zombie as number | undefined;
       let head = !!hit.object.userData.head;
-      if (hit.object.userData.billboardPlane) head = isBillboardHeadHit(hit.object, hit.point);
-      else if (hit.object.userData.headY !== undefined) head = isGlbHeadHit(hit.object, hit.point);
+      if (hit.object.userData.headY !== undefined) head = isGlbHeadHit(hit.object, hit.point);
       if (zombie === undefined) this.fx.burst(hit.point, 0xc9b48a, 4, 1.6);
       else {
         hits.push({ id: zombie, head });
@@ -1040,17 +1025,14 @@ export class Game {
       const moving = Math.hypot(a.tx - p.x, a.tz - p.z) > 0.03;
       p.x += (a.tx - p.x) * ease;
       p.z += (a.tz - p.z) * ease;
-      if (a.billboard) faceBillboardToCamera(a.group, this.camera.position.x, this.camera.position.z);
-      else {
-        const turn = a.tyaw - a.group.rotation.y;
-        a.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
-      }
+      const turn = a.tyaw - a.group.rotation.y;
+      a.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
       const st = this.snap?.zombies.find((z) => z.id === a.id)?.state ?? "hunt";
       const reach = zombieReach(a.kind) + 0.15;
       const meUp = this.playing && this.me?.status === "up";
       const inReach = (meUp && Math.hypot(this.x - p.x, this.z - p.z) < reach)
         || [...this.mates.values()].some((m) => Math.hypot(m.group.position.x - p.x, m.group.position.z - p.z) < reach);
-      animateZombieCharacter(a, moving, now, dt, st, inReach);
+      animateZombieCharacter(a, moving, dt, st, inReach);
     }
     for (const a of this.mates.values()) stepRemote(a);
 
