@@ -12,7 +12,7 @@ import { Voice } from "./voice";
 import { stopUiSpeech } from "./clickVoice";
 import { ScareScheduler } from "./scares";
 import { StoryBeats } from "./storyBeats";
-import { buildPickupStapler } from "./gunMesh";
+import { attachBodyRifle, buildPickupStapler } from "./gunMesh";
 import { ViewModel } from "./viewmodel";
 import type { RoomSkin } from "../shared/themes";
 import type { ZombieActor } from "./zombieMesh";
@@ -24,8 +24,10 @@ import {
   buildMate as buildMateModel,
   buildZombieCharacter,
   disposeCharacterActor,
+  isGlbHeadHit,
   playZombieDeath,
   preloadCharacterModels,
+  zombieReach,
   type MateActor,
 } from "./characters";
 import { HauntFx, addBloodDecal } from "./hauntFx";
@@ -76,7 +78,7 @@ export class Game {
   private lastFloor = 0;
   private mates = new Map<string, Actor>();
   private localBody: Actor | null = null;
-  private thirdPerson = true;
+  private thirdPerson = false;
   private camFov = BASE_FOV;
   private outbreakNoise = 0;
   private tppRay = new THREE.Raycaster();
@@ -147,7 +149,7 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.hud = {
       ammo: this.mag, reloading: false, locked: false, hurtAt: 0, hitAt: 0, headshot: false, aiming: false, use: null, doorAt: 0,
-      outbreakLevel: 0, thirdPerson: true,
+      outbreakLevel: 0, thirdPerson: false,
     };
     this.camera.rotation.order = "YXZ";
     this.scene.fog = new THREE.FogExp2(DARK, 0.05);
@@ -157,7 +159,8 @@ export class Game {
     this.fx = new Effects(this.scene);
     this.haunt = new HauntFx(this.scene, canvas);
     this.gfx = new GfxPost(this.renderer, this.scene, this.camera);
-    this.vm = new ViewModel(this.camera, this.haloMap);
+    this.vm = new ViewModel(this.camera, this.haloMap, this.renderer);
+    this.gfx.setOverlay(this.vm.scene, this.vm.camera);
     // Held low and to the side, so everything it lights throws a shadow you can see.
     this.torch.position.set(0.28, -0.25, 0.1);
     this.torch.distance = BASE_TORCH_RANGE;
@@ -330,6 +333,7 @@ export class Game {
 
   private buildMate(name: string, color: string): Actor {
     const actor = buildMateModel(name, color);
+    attachBodyRifle(actor.group);
     this.addShadow(actor.group);
     actor.group.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true; });
     this.scene.add(actor.group);
@@ -627,7 +631,7 @@ export class Game {
     for (const p of others) {
       const a = this.mates.get(p.id)!;
       const down = p.status === "down";
-      a.tyaw = p.yaw;
+      a.tyaw = p.yaw + Math.PI; // body models face +Z; yaw 0 looks down -Z
       a.group.visible = p.status !== "dead";
       a.group.rotation.x = down ? -Math.PI / 2 : 0;
       a.group.position.y = down ? 0.25 : 0;
@@ -786,6 +790,7 @@ export class Game {
       const zombie = hit.object.userData.zombie as number | undefined;
       let head = !!hit.object.userData.head;
       if (hit.object.userData.billboardPlane) head = isBillboardHeadHit(hit.object, hit.point);
+      else if (hit.object.userData.headY !== undefined) head = isGlbHeadHit(hit.object, hit.point);
       if (zombie === undefined) this.fx.burst(hit.point, 0xc9b48a, 4, 1.6);
       else {
         hits.push({ id: zombie, head });
@@ -901,8 +906,8 @@ export class Game {
       this.camera.position.set(mate.group.position.x, 2.7, mate.group.position.z);
     } else if (tpp) {
       const camY = TPP_HEIGHT + gtaBob;
-      const backX = this.x - Math.sin(this.yaw) * TPP_DISTANCE;
-      const backZ = this.z - Math.cos(this.yaw) * TPP_DISTANCE;
+      const backX = this.x + Math.sin(this.yaw) * TPP_DISTANCE;
+      const backZ = this.z + Math.cos(this.yaw) * TPP_DISTANCE;
       const want = new THREE.Vector3(backX, camY, backZ);
       const eye = new THREE.Vector3(this.x, 1.35 + gtaBob * 0.5, this.z);
       const dir = want.clone().sub(eye);
@@ -978,7 +983,11 @@ export class Game {
         a.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
       }
       const st = this.snap?.zombies.find((z) => z.id === a.id)?.state ?? "hunt";
-      animateZombieCharacter(a, moving, now, dt, st);
+      const reach = zombieReach(a.kind) + 0.15;
+      const meUp = this.playing && this.me?.status === "up";
+      const inReach = (meUp && Math.hypot(this.x - p.x, this.z - p.z) < reach)
+        || [...this.mates.values()].some((m) => Math.hypot(m.group.position.x - p.x, m.group.position.z - p.z) < reach);
+      animateZombieCharacter(a, moving, now, dt, st, inReach);
     }
     for (const a of this.mates.values()) stepRemote(a);
 
@@ -990,9 +999,10 @@ export class Game {
         this.localBody = buildLocalBody(PLAYER_COLORS[idx % PLAYER_COLORS.length]);
         this.addShadow(this.localBody.group);
         this.scene.add(this.localBody.group);
+        this.vm.attachBody(this.localBody.group);
       }
       this.localBody.group.position.set(this.x, 0, this.z);
-      this.localBody.group.rotation.y = this.yaw;
+      this.localBody.group.rotation.y = this.yaw + Math.PI;
       this.localBody.group.visible = this.thirdPerson && !this.aiming;
       animateMate(this.localBody, localMoving, localSprint, dt, now);
     } else if (this.localBody) {
@@ -1034,6 +1044,8 @@ export class Game {
       reloading,
       reloadT: reloading ? now - this.reloadFrom : 0,
       reloadMs,
+      weapon: this.weapon,
+      night: this.snap?.timeOfDay !== "day",
       visible: this.playing && this.me?.status === "up" && (!this.thirdPerson || this.aiming),
     });
     this.mouseX = 0;
