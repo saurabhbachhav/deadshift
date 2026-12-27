@@ -8,9 +8,8 @@ import { Effects } from "./effects";
 import { DARK, FLOOR_TINTS, buildWorld, World } from "./world";
 import { MONDAY_MORNING, TWISTS, TwistModifiers } from "../shared/daily";
 import { ROLES, RoleId } from "../shared/roles";
-import { TalkerId, pickLine } from "../shared/zombieLines";
 import { Voice } from "./voice";
-import { GuideVoice } from "./guideVoice";
+import { stopUiSpeech } from "./clickVoice";
 import { ScareScheduler } from "./scares";
 import { StoryBeats } from "./storyBeats";
 import { buildPickupStapler } from "./gunMesh";
@@ -62,7 +61,7 @@ export class Game {
   private world: World;
   private fx: Effects;
   private materials = new Map<number, THREE.MeshLambertMaterial>();
-  private eyes = new THREE.MeshBasicMaterial({ color: 0xff3010, fog: false });
+  private eyes = new THREE.MeshBasicMaterial({ color: 0xb81808, fog: false });
   private bloodMat = new THREE.MeshLambertMaterial({ color: 0x5c0d0d });
   private haloGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private shadowGeo = new THREE.CircleGeometry(0.5, 16).rotateX(-Math.PI / 2);
@@ -122,16 +121,14 @@ export class Game {
   private stopAmbience: () => void;
   private hud: Hud;
   private voice = new Voice();
-  private guideVoice = new GuideVoice();
   private story = new StoryBeats();
   private scares!: ScareScheduler;
   private twist: TwistModifiers = TWISTS[0].modifiers;
   private lightsOff = false;
-  private lastZombieLine = "";
-  private nextZombieVoice = 0;
   private playingSince = 0;
   private roomSkins: RoomSkin[] = [];
   private gfx!: GfxPost;
+  private spawnMarks = new Map<number, { light: THREE.PointLight; until: number; f: number }>();
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -190,7 +187,7 @@ export class Game {
       },
       whisper: () => {
         playScare("whisper");
-        return this.voice.speak("Koi dekh raha hai…", { volume: 0.35, pitch: 0.05, rate: 0.55 });
+        return true;
       },
     }, { canScare: () => this.playing && this.hud.locked && this.me?.status === "up" });
     void preloadCharacterModels();
@@ -205,7 +202,7 @@ export class Game {
     cancelAnimationFrame(this.frame);
     this.scares.stop();
     this.voice.dispose();
-    this.guideVoice.dispose();
+    stopUiSpeech();
     this.story.reset();
     this.guide.reset();
     this.haunt.dispose();
@@ -381,6 +378,9 @@ export class Game {
       case "scare":
         if (m.f === this.f) this.scare(m);
         break;
+      case "zombieSpawning":
+        this.zombieSpawning(m);
+        break;
       case "hurt":
         this.setHud({ hurtAt: performance.now() });
         this.shake = Math.min(1, this.shake + 0.55);
@@ -417,16 +417,55 @@ export class Game {
     fog.color.set(day ? 0x8a9aaa : DARK).lerp(new THREE.Color(f === STREET_F ? 0x6b8f71 : FLOOR_TINTS[tintF] ?? FLOOR_TINTS[0]), day ? 0.35 : 0.2);
     if (this.playing && prev !== f) {
       const name = f === STREET_F ? "Connaught Courtyard" : (this.roomSkins[f]?.name ?? COMPANIES[f]?.name ?? "this zone");
-      this.guide.onFloorChange(f, name, (l) => {
+      const locale = this.snap?.locale === "hi" ? "hi" : "en";
+      this.guide.onFloorChange(f, name, locale, (l) => {
         this.onGuide?.(l);
-        this.guideVoice.speak(l.text);
       });
     }
+    for (const mark of this.spawnMarks.values()) {
+      this.scene.remove(mark.light);
+      mark.light.dispose();
+    }
+    this.spawnMarks.clear();
     for (const a of [...this.zombies.values(), ...this.mates.values(), ...this.corpses.map((c) => c.actor)]) this.removeActor(a);
     this.zombies.clear();
     this.mates.clear();
     this.corpses = [];
     this.syncPickups();
+  }
+
+  private zombieSpawning(m: Extract<ServerMsg, { t: "zombieSpawning" }>) {
+    const now = performance.now();
+    if (m.waveLead) this.onSubtitle?.({ text: "Something's coming...", speaker: "SECURITY" });
+    const light = new THREE.PointLight(0xff1a10, 0, 7, 2.4);
+    light.position.set(m.x, 1.15, m.z);
+    const here = m.f === this.f;
+    light.intensity = here ? 2.4 : 0.45;
+    this.scene.add(light);
+    this.spawnMarks.set(m.id, { light, until: now + m.warnMs, f: m.f });
+    if (here) {
+      play("scareSting", 0.6);
+      play("door", 0.42);
+      this.shake = Math.min(1, this.shake + 0.22);
+      this.setHud({ doorAt: now });
+    } else {
+      play("scareSting", 0.22);
+    }
+  }
+
+  private cleanupSpawnMarks(now: number) {
+    const live = new Set(this.snap?.zombies.map((z) => z.id) ?? []);
+    for (const [id, mark] of this.spawnMarks) {
+      if (mark.f !== this.f || live.has(id) || now >= mark.until) {
+        this.scene.remove(mark.light);
+        mark.light.dispose();
+        this.spawnMarks.delete(id);
+        continue;
+      }
+      const left = Math.max(0, mark.until - now);
+      const pulse = 0.55 + Math.sin(now * 0.018) * 0.25;
+      mark.light.intensity = (mark.f === this.f ? 2.2 : 0.45) * pulse * Math.min(1, left / 600);
+    }
   }
 
   private scare(m: Extract<ServerMsg, { t: "scare" }>) {
@@ -442,7 +481,6 @@ export class Game {
     if (m.kind === "stalker") {
       this.world.blackout(now + 3500);
       play("stalker");
-      this.voice.speak("Quick sync!", { urgent: true, pitch: 0.08, rate: 0.65 });
       this.scares.notify();
     }
   }
@@ -454,7 +492,7 @@ export class Game {
       this.torchDipUntil = now + 900;
       play("blackout");
     }
-    if (kind === "whisper") this.voice.speak("Floor paanch sun rahi hai…", { volume: 0.4, pitch: 0.06 });
+    if (kind === "whisper") playScare("whisper");
     if (kind === "stalker") play("stalker", 0.8);
     if (kind === "door") play("door", 0.6);
     this.scares.notify();
@@ -522,23 +560,23 @@ export class Game {
       this.bloodDecals = [];
       this.playingSince = performance.now();
       this.scares.start();
-      this.guide.onMatchStart((l) => {
+      stopUiSpeech();
+      const locale = s.locale === "hi" ? "hi" : "en";
+      this.guide.onMatchStart(locale, (l) => {
         this.onGuide?.(l);
-        this.guideVoice.speak(l.text);
       });
     }
     if (s.phase === "over" && before?.phase !== "over") {
       this.scares.stop();
+      stopUiSpeech();
       play(s.result === "escaped" ? "win" : "over");
       document.exitPointerLock();
     }
+    if (s.phase !== "play" && before?.phase === "play") stopUiSpeech();
     if (s.phase === "play") {
       this.story.ingestSnapshot(s, {
         onSubtitle: (text, speaker) => this.onSubtitle?.({ text, speaker }),
-        onSpeak: (text, speaker) => {
-          const urgent = speaker?.includes("radio") || speaker?.includes("PA");
-          this.voice.speak(text, { volume: urgent ? 0.9 : 0.55, pitch: urgent ? 0.12 : 0.18, rate: 0.72, urgent });
-        },
+        onSpeak: () => {},
         onScare: (kind) => this.storyScare(kind),
       }, { hasFloor5Artifact: s.hasFloor5Artifact });
     } else {
@@ -760,12 +798,12 @@ export class Game {
     this.updateTorch(now);
     this.gfx.setTorchBloom(this.torch.intensity);
     this.updateSound(now);
-  const me = this.me;
+    this.cleanupSpawnMarks(now);
+    const me = this.me;
     if (this.snap && me) {
       if (me.f === STREET_F) this.guide.setVisitedCourtyard(true);
       this.guide.tick(this.snap, me, `${this.snap.cards.length}:${this.snap.hasFloor5Artifact}:${this.snap.power}`, (line) => {
         this.onGuide?.(line);
-        if (line?.text) this.guideVoice.speak(line.text, { whisper: line.whisper });
       });
     }
     this.haunt.update(now, this.camera.position, this.f, this.playing);
@@ -987,22 +1025,7 @@ export class Game {
       const d = near();
       if (d < Infinity) play(Math.random() < 0.4 ? "growl2" : "growl", Math.max(0.08, 1 - d / 25));
     }
-    if (now > this.nextZombieVoice && this.snap) {
-      this.nextZombieVoice = now + 9000 + Math.random() * 8000;
-      let closest: { kind: TalkerId; d: number } | null = null;
-      for (const z of this.snap.zombies) {
-        if (z.f !== this.f) continue;
-        const d = Math.hypot(z.x - this.x, z.z - this.z);
-        if (d > 14 || (closest && d >= closest.d)) continue;
-        closest = { kind: z.kind as TalkerId, d };
-      }
-      if (closest) {
-        const line = pickLine(closest.kind, this.snap.isMonday, Math.random, this.lastZombieLine);
-        this.lastZombieLine = line;
-        const vol = Math.max(0.2, 1 - closest.d / 16);
-        this.voice.speak(line, { volume: vol, pitch: closest.kind === "stalker" ? 0.06 : 0.12, rate: 0.78 });
-      }
-    }
+    // Zombie proximity TTS disabled — growls/SFX only.
     if (this.stride > this.nextStep) {
       this.nextStep = this.stride + Math.PI;
       const sprint = this.keys.has("ShiftLeft") && (this.keys.has("KeyW") || this.keys.has("KeyS") || this.keys.has("KeyA") || this.keys.has("KeyD"));

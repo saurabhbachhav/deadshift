@@ -1,6 +1,7 @@
 // Five-step mission — single source for lobby, HUD, CCTV guide, and overlay.
 
 import { CARDS, MATCH_SECONDS, Result, Snapshot, STREET_F, squadAtExit } from "./game";
+import type { Locale } from "./i18n-hi";
 
 /** Minimal fields for step logic (HUD + guide). */
 export type MissionProgress = Pick<
@@ -20,8 +21,9 @@ export interface MissionStep {
   titleEn: string;
   detailHi: string;
   detailEn: string;
-  /** Spoken/shown when this step is active */
+  /** Shown when this step is active */
   activeHi: string;
+  activeEn: string;
   optional?: boolean;
 }
 
@@ -34,6 +36,7 @@ export const MISSION_STEPS: readonly MissionStep[] = [
     detailHi: "Lobby door → E → bahar street. Loot optional — andar wapas E se.",
     detailEn: "Lobby door → E → street courtyard. Loot is optional — re-enter with E.",
     activeHi: "Pehle courtyard? Lobby door pe E — bahar loot. Zaroori nahi, skip kar sakte ho.",
+    activeEn: "Courtyard optional — E at the lobby door for street loot, or skip and take the stairs.",
     optional: true,
   },
   {
@@ -44,6 +47,7 @@ export const MISSION_STEPS: readonly MissionStep[] = [
     detailHi: "Seedhi se har horror zone me jao — har floor pe access token uthao.",
     detailEn: "Take the stairs through each zone — grab every access token.",
     activeHi: "Seedhi pakdo. Har zone me ek access token — core ke paas SEEDHI.",
+    activeEn: "Take the stairs. One access token per zone — follow SEEDHI on the left core.",
   },
   {
     step: 3,
@@ -53,6 +57,7 @@ export const MISSION_STEPS: readonly MissionStep[] = [
     detailHi: "Sealed wing (Helix zone) me encrypted drive dhoondo.",
     detailEn: "Find the encrypted drive in the Helix sealed wing.",
     activeHi: "Helix wing. Drive chahiye — bina iske fuse nahi khulega.",
+    activeEn: "Helix wing — find the encrypted drive before the fuse box will open.",
   },
   {
     step: 4,
@@ -62,6 +67,7 @@ export const MISSION_STEPS: readonly MissionStep[] = [
     detailHi: "Top relay / fuse box pe E dabaye rakho jab tak power on na ho.",
     detailEn: "Hold E at the fuse box until power returns.",
     activeHi: "Fuse box. E dabaye rakho — power on karo.",
+    activeEn: "Fuse box — hold E until power returns.",
   },
   {
     step: 5,
@@ -71,6 +77,7 @@ export const MISSION_STEPS: readonly MissionStep[] = [
     detailHi: "Power ke baad lift se lobby, sab squad door pe — E se bahar.",
     detailEn: "After power: lift to lobby, whole squad at the door — E to escape.",
     activeHi: "Lift chalu. Neeche lobby — sab saath door pe. Niklo.",
+    activeEn: "Lift is live. Ride to the lobby — whole squad at the door, then escape.",
   },
 ];
 
@@ -87,6 +94,7 @@ export const MATCH_START_OVERLAY = {
   dismissHi: "Samajh gaya — khelna shuru",
   dismissEn: "Got it — let's play",
   bulletsHi: MISSION_STEPS.map((s) => `${s.step}. ${s.titleHi} — ${s.detailHi}`),
+  bulletsEn: MISSION_STEPS.map((s) => `${s.step}. ${s.titleEn} — ${s.detailEn}`),
 };
 
 /** Optional step 1 done if skipped (any token/progress) or player chose courtyard. */
@@ -142,9 +150,25 @@ export function missionHudLine(snap: MissionProgress, rooms?: RoomSkin[], visite
   return step.activeHi;
 }
 
-export function missionHudLineEn(snap: Snapshot, rooms?: RoomSkin[], visitedCourtyard?: boolean): string {
+export function missionHudLineEn(snap: MissionProgress, rooms?: RoomSkin[], visitedCourtyard?: boolean): string {
   const { current } = missionStepState(snap, { visitedCourtyard });
-  return MISSION_STEPS[current - 1].titleEn;
+  const step = MISSION_STEPS[current - 1];
+  const helix = helixRoomName(rooms);
+  if (current === 3) return step.activeEn.replace("Helix", helix.split(" ")[0] ?? "Helix");
+  if (current === 2) {
+    const left = CARDS - snap.cards.length;
+    return left > 0 ? `${step.activeEn} (${left} rooms left)` : step.activeEn;
+  }
+  return step.activeEn;
+}
+
+export function missionHudLineForLocale(
+  locale: Locale,
+  snap: MissionProgress,
+  rooms?: RoomSkin[],
+  visitedCourtyard?: boolean,
+): string {
+  return locale === "hi" ? missionHudLine(snap, rooms, visitedCourtyard) : missionHudLineEn(snap, rooms, visitedCourtyard);
 }
 
 /** CCTV / TTS — same active step, with light context */
@@ -186,8 +210,56 @@ export function missionGuideLine(
   return { text: base, whisper: current === 1 };
 }
 
-export const GUIDE_MATCH_START_MISSION: { text: string } = {
+/** CCTV subtitles + optional click-to-speak (English). */
+export function missionGuideLineEn(
+  snap: Snapshot,
+  me: { f: number; status: string },
+  ctx: { nearLift: boolean; nearStairs: boolean; nearStreet: boolean; nearExit: boolean; stale: boolean },
+  rooms?: RoomSkin[],
+  visitedCourtyard?: boolean,
+): { text: string; whisper?: boolean } {
+  if (snap.phase !== "play" || me.status === "dead") return { text: "" };
+  const { current } = missionStepState(snap, { visitedCourtyard });
+  const base = missionHudLineEn(snap, rooms, visitedCourtyard);
+  if (ctx.stale) {
+    return { text: `${base} Take the stairs on the left core — lift stays off until power returns.`, whisper: true };
+  }
+  if (me.f === STREET_F && current <= 2) {
+    return { text: "Courtyard loot. Press E at the building entrance to re-enter the lobby.", whisper: true };
+  }
+  if (me.f === 0 && ctx.nearStreet && current === 1) {
+    return { text: "E — courtyard (optional). Or take the stairs straight to the zones.", whisper: true };
+  }
+  if (me.f === 0 && ctx.nearExit) {
+    if (!snap.power) return { text: "Exit locked. Get every token, the drive, then restore power.", whisper: true };
+    if (!squadAtExit(snap.players)) {
+      return { text: "Exit is here — bring the whole squad to the door, then press E.", whisper: true };
+    }
+    return { text: "Everyone's ready. Press E to escape.", whisper: false };
+  }
+  if (ctx.nearStairs && current === 2) return { text: base, whisper: false };
+  if (ctx.nearLift && current === 5 && snap.power) {
+    return { text: "Lift down to the lobby, then exit together.", whisper: false };
+  }
+  return { text: base, whisper: current === 1 };
+}
+
+export function missionGuideLineForLocale(
+  locale: Locale,
+  snap: Snapshot,
+  me: { f: number; status: string },
+  ctx: Parameters<typeof missionGuideLine>[2],
+  rooms?: RoomSkin[],
+  visitedCourtyard?: boolean,
+): { text: string; whisper?: boolean } {
+  return locale === "hi"
+    ? missionGuideLine(snap, me, ctx, rooms, visitedCourtyard)
+    : missionGuideLineEn(snap, me, ctx, rooms, visitedCourtyard);
+}
+
+export const GUIDE_MATCH_START_MISSION: { text: string; textEn: string } = {
   text: "Sun. Paanch kaam. Courtyard optional. Tokens. Helix drive. Power. Sab saath bahar. Das minute.",
+  textEn: "Five jobs. Optional courtyard. Tokens. Helix drive. Power on. Escape together. Ten minutes.",
 };
 
 export function resultsMissionHi(result: Result | null, escaped: boolean): string {
@@ -198,7 +270,7 @@ export function resultsMissionHi(result: Result | null, escaped: boolean): strin
 }
 
 export function matchOverlayVisible(elapsedSeconds: number, dismissed: boolean): boolean {
-  return !dismissed && elapsedSeconds < 30;
+  return !dismissed && elapsedSeconds < 18;
 }
 
 export function matchElapsedFromSnap(snap: Snapshot): number {

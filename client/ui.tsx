@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
-import { hindiVoiceStatus } from "./guideVoice";
+import { speakUiHint } from "./clickVoice";
 import {
   BLEED_SECONDS, CARDS, COMPANIES, FLOORS, MATCH_SECONDS, MAX_HP, MAX_PLAYERS, PlayerSnap, Result, Snapshot, STREET_F, STATIONS, WEAPONS,
   ZombieKind, squadAtExit, toWorld,
@@ -12,7 +12,7 @@ import {
   MISSION_STEPS,
   matchElapsedFromSnap,
   matchOverlayVisible,
-  missionHudLine,
+  missionHudLineForLocale,
   missionStepState,
   resultsMissionHi,
 } from "../shared/mission";
@@ -102,8 +102,8 @@ export function Home({ invite, error, busy, onJoin }: {
       <section className="title">
         <div className="floor-led" aria-hidden="true">☠</div>
         <h1>Deadshift</h1>
-        <p className="tagline">{t("hi", "tagline")}</p>
-        <p>{t("hi", "homeBlurb")}</p>
+        <p className="tagline">{t("en", "tagline")}</p>
+        <p>{t("en", "homeBlurb")}</p>
       </section>
       <form className="memo" onSubmit={submit}>
         <h2>Visitor sign-in</h2>
@@ -149,14 +149,6 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
   onOpts: (o: { timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; locale?: Locale }) => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const [guideVoiceHint, setGuideVoiceHint] = useState("");
-  useEffect(() => {
-    const synth = typeof window !== "undefined" ? window.speechSynthesis : null;
-    const refresh = () => setGuideVoiceHint(hindiVoiceStatus(synth).lobbyHint);
-    refresh();
-    synth?.addEventListener("voiceschanged", refresh);
-    return () => synth?.removeEventListener("voiceschanged", refresh);
-  }, []);
   const field = useRef<HTMLInputElement>(null);
   const copy = async () => {
     field.current?.select();
@@ -186,9 +178,10 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
     uiTap();
     onOpts({ locale });
   };
-  const loc = snap.locale ?? "hi";
+  const loc = snap.locale === "hi" ? "hi" : "en";
   const startMatch = () => {
     uiConfirm();
+    speakUiHint("Five jobs. Tokens, Helix drive, power on, escape together. Ten minutes.");
     onStart();
   };
   const twist = twistOf(snap);
@@ -229,17 +222,35 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
             </p>
           </article>
           <article className="lobby-card lobby-card--mission lobby-card--wide">
-            <h2>{LOBBY_MISSION_INTRO.headingHi}</h2>
-            <p className="mission-intro-en">{LOBBY_MISSION_INTRO.headingEn} — {LOBBY_MISSION_INTRO.subHi}</p>
+            <h2>{loc === "hi" ? LOBBY_MISSION_INTRO.headingHi : LOBBY_MISSION_INTRO.headingEn}</h2>
+            <p className="mission-intro-en">
+              {loc === "hi"
+                ? `${LOBBY_MISSION_INTRO.headingEn} — ${LOBBY_MISSION_INTRO.subHi}`
+                : LOBBY_MISSION_INTRO.subEn}
+            </p>
             <ol className="mission-lobby-steps">
               {MISSION_STEPS.map((s) => (
-                <li key={s.step}>
+                <li
+                  key={s.step}
+                  role="button"
+                  tabIndex={0}
+                  className="mission-step-click"
+                  title="Tap for a short English voice hint"
+                  onClick={() => { uiTap(); speakUiHint(s.activeEn); }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      uiTap();
+                      speakUiHint(s.activeEn);
+                    }
+                  }}
+                >
                   <span className="mission-step-num" aria-hidden="true">{s.icon}</span>
                   <div>
-                    <strong>{s.step}. {s.titleHi}</strong>
-                    <span className="mission-step-en">{s.titleEn}</span>
-                    <p>{s.detailHi}</p>
-                    <p className="mission-step-en">{s.detailEn}</p>
+                    <strong>{s.step}. {loc === "hi" ? s.titleHi : s.titleEn}</strong>
+                    {loc === "hi" && <span className="mission-step-en">{s.titleEn}</span>}
+                    <p>{loc === "hi" ? s.detailHi : s.detailEn}</p>
+                    {loc === "hi" && <p className="mission-step-en">{s.detailEn}</p>}
                   </div>
                 </li>
               ))}
@@ -293,10 +304,10 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
                       onClick={() => pickLocale(lang)}>{LOCALE_LABELS[lang]}</button>
                   ))}
                 </div>
-                <p className="note subtle">{loc === "hi" ? "Lobby + HUD Hindi/Hinglish. CCTV guide Hindi." : "English HUD. CCTV guide stays Hindi."}</p>
+                <p className="note subtle">{t(loc, loc === "hi" ? "localeNoteHi" : "localeNoteEn")}</p>
               </div>
             </div>
-            {guideVoiceHint && <p className="note subtle voice-hint">{guideVoiceHint}</p>}
+            <p className="note subtle">{t(loc, "cctvSubtitles")}</p>
           </article>
           <article className="lobby-card lobby-card--controls">
             <h2>Controls</h2>
@@ -324,8 +335,8 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
 
 // ---- In game ----
 
-function objective(snap: Snapshot, visitedCourtyard: boolean) {
-  return missionHudLine(snap, snap.rooms, visitedCourtyard);
+function objective(snap: Snapshot, visitedCourtyard: boolean, locale: Locale) {
+  return missionHudLineForLocale(locale, snap, snap.rooms, visitedCourtyard);
 }
 
 /** The line shown next to E, or why nothing will happen yet. */
@@ -378,19 +389,47 @@ export function MatchStartOverlay({ snap, dismissed, onDismiss }: {
   snap: Snapshot; dismissed: boolean; onDismiss: () => void;
 }) {
   const elapsed = matchElapsedFromSnap(snap);
-  if (!matchOverlayVisible(elapsed, dismissed)) return null;
+  const loc = snap.locale === "hi" ? "hi" : "en";
+  const visible = matchOverlayVisible(elapsed, dismissed);
+  useEffect(() => {
+    if (!visible) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onDismiss();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    const auto = window.setTimeout(onDismiss, 10_000);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.clearTimeout(auto);
+    };
+  }, [visible, onDismiss]);
+  if (!visible) return null;
+  const bullets = loc === "hi" ? MATCH_START_OVERLAY.bulletsHi : MATCH_START_OVERLAY.bulletsEn;
   return (
-    <div className="mission-overlay" role="dialog" aria-labelledby="mission-overlay-title">
+    <div
+      className="mission-overlay mission-overlay--toast"
+      role="dialog"
+      aria-modal="false"
+      aria-labelledby="mission-overlay-title"
+    >
       <div className="mission-overlay-panel">
-        <h2 id="mission-overlay-title">{MATCH_START_OVERLAY.titleHi}</h2>
-        <p className="mission-overlay-en">{MATCH_START_OVERLAY.titleEn}</p>
+        <div className="mission-overlay-head">
+          <h2 id="mission-overlay-title">{t(loc, "missionBrief")}</h2>
+          <button type="button" className="mission-overlay-close" aria-label={t(loc, "close")} onClick={onDismiss}>
+            ×
+          </button>
+        </div>
+        <p className="mission-overlay-en">{loc === "hi" ? MATCH_START_OVERLAY.titleHi : MATCH_START_OVERLAY.titleEn}</p>
         <ul className="mission-overlay-list">
-          {MATCH_START_OVERLAY.bulletsHi.map((b) => (
+          {bullets.map((b) => (
             <li key={b}>{b}</li>
           ))}
         </ul>
         <button type="button" className="btn cta wide" onClick={() => { uiConfirm(); onDismiss(); }}>
-          {MATCH_START_OVERLAY.dismissHi}
+          {loc === "hi" ? MATCH_START_OVERLAY.dismissHi : MATCH_START_OVERLAY.dismissEn}
         </button>
       </div>
     </div>
@@ -408,17 +447,33 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
   const tip = hud.use && me.status === "up" ? prompt(snap, me, hud.use) : null;
   const [visitedCourtyard, setVisitedCourtyard] = useState(false);
   const [checklistOpen, setChecklistOpen] = useState(false);
+  const [cctvOpen, setCctvOpen] = useState(false);
+  const guideKey = guideLine ? `${guideLine.speaker ?? ""}:${guideLine.text}` : "";
   useEffect(() => {
     if (me.f === STREET_F) setVisitedCourtyard(true);
   }, [me.f]);
+  useEffect(() => {
+    setCctvOpen(false);
+  }, [guideKey]);
+  useEffect(() => {
+    if (!cctvOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setCctvOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [cctvOpen]);
+  const loc = snap.locale === "hi" ? "hi" : "en";
   const mission = missionStepState(snap, { visitedCourtyard });
   const activeStep = MISSION_STEPS[mission.current - 1];
-  const pulseTip = tip?.key ? tip.text : objective(snap, visitedCourtyard);
+  const pulseTip = tip?.key ? tip.text : objective(snap, visitedCourtyard, loc);
   const nextFloor = nextTokenFloor(snap);
   const [focusRoom, setFocusRoom] = useState<number | null>(null);
   const elapsed = MATCH_SECONDS - snap.timer;
   const doors = me.f === 0 ? nearLobbyDoors(me) : { street: false, exit: false };
-  const loc = snap.locale ?? "hi";
   const minimapRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     let raf = 0;
@@ -435,13 +490,50 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
     <div className={`hud gta-hud${snap.timeOfDay === "night" ? " night" : " day"}`}>
       {snap.timeOfDay === "night" && <div className="haunt-vignette" aria-hidden="true" />}
       {guideLine && (
-        <div className="cctv-feed" role="status" aria-live="polite">
-          <div className="cctv-chrome" aria-hidden="true">
-            <span className="rec">● REC</span>
-            <span className="cam-id">CAM 12</span>
-          </div>
-          <small className="cctv-speaker">{guideLine.speaker ?? "अज्ञात — कैमरा १२"}</small>
-          <p className="cctv-text">{guideLine.text}</p>
+        <div
+          className={`cctv-feed hud-interactive${cctvOpen ? "" : " cctv-feed--collapsed"}`}
+          role={cctvOpen ? "status" : "group"}
+          aria-live={cctvOpen ? "polite" : "off"}
+        >
+          {!cctvOpen ? (
+            <button
+              type="button"
+              className="cctv-chip"
+              aria-expanded="false"
+              onClick={() => { uiTap(); setCctvOpen(true); }}
+            >
+              <span className="rec" aria-hidden="true">● REC</span>
+              <span>{t(loc, "cctvHint")}</span>
+            </button>
+          ) : (
+            <>
+              <div className="cctv-feed-head">
+                <div className="cctv-chrome" aria-hidden="true">
+                  <span className="rec">● REC</span>
+                  <span className="cam-id">CAM 12</span>
+                </div>
+                <button
+                  type="button"
+                  className="cctv-close"
+                  aria-label={t(loc, "close")}
+                  onClick={() => { uiTap(); setCctvOpen(false); }}
+                >
+                  ×
+                </button>
+              </div>
+              <small className="cctv-speaker">
+                {guideLine.speaker ?? (loc === "hi" ? "अज्ञात — कैमरा १२" : "UNKNOWN — CAM 12")}
+              </small>
+              <p className="cctv-text">{guideLine.text}</p>
+              <button
+                type="button"
+                className="btn small cctv-play-hint"
+                onClick={() => { uiTap(); speakUiHint(guideLine.text); }}
+              >
+                {t(loc, "playHint")}
+              </button>
+            </>
+          )}
         </div>
       )}
       {low && <div className="low-health" />}
@@ -482,8 +574,12 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
         <button
           type="button"
           className={`current-step mission-current${checklistOpen ? " open" : ""}`}
-          onClick={() => { uiTap(); setChecklistOpen((o) => !o); }}
-          title="Mission checklist — click to expand"
+          onClick={() => {
+            uiTap();
+            speakUiHint(activeStep.activeEn);
+            setChecklistOpen((o) => !o);
+          }}
+          title="Mission step — tap for English voice hint"
         >
           <span className="step-badge" aria-hidden="true">{activeStep.icon}</span>
           <span className="step-label">
@@ -494,7 +590,7 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
         </button>
         <p className={`objective-line${tip?.key ? " pulse-next" : ""}`} title={pulseTip}>
           <span className="objective-icon" aria-hidden="true">◎</span>
-          {objective(snap, visitedCourtyard)}
+          {objective(snap, visitedCourtyard, loc)}
         </p>
         {checklistOpen && (
           <ol className="mission-steps-hud" aria-label="Mission steps">
@@ -516,7 +612,15 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
               ].filter(Boolean).join(" ")}
               role="button"
               tabIndex={0}
-              onClick={() => { uiTap(); setFocusRoom(f); }}
+              onClick={() => {
+                uiTap();
+                setFocusRoom(f);
+                const name = zone(snap, f).name;
+                const line = snap.cards.includes(f)
+                  ? `${name} cleared.`
+                  : `Find the access token on ${name}. Take the stairs on the left core.`;
+                speakUiHint(line);
+              }}
               onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFocusRoom(f); } }}
               style={snap.cards.includes(f) ? { background: zone(snap, f).accent, borderColor: "transparent" } : undefined}>
               <span className="token-check" aria-hidden="true">{snap.cards.includes(f) ? "✓" : "○"}</span>

@@ -9,6 +9,7 @@ import type { Hud } from "./hudTypes";
 import { normalizeSnapshot } from "./snapshot";
 import { DEFAULT_BGM_TRACK, DEFAULT_LOCALE, DEFAULT_TIME_OF_DAY, type Locale } from "../shared/settings";
 import { applyBgmFromSnap, startSadMusic, stopSadMusic } from "./sound";
+import { stopUiSpeech } from "./clickVoice";
 import { Home, HudView, Lobby, Lost, MatchStartOverlay, Paused, Results } from "./ui";
 
 export interface Kill { key: number; name: string; kind: ZombieKind }
@@ -147,6 +148,14 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
     if (!session || !snap) return;
     applyBgmFromSnap(snap.phase, snap.timer, snap.bgmTrack ?? DEFAULT_BGM_TRACK, session.code);
   }, [session, snap?.phase, snap?.timer, snap?.bgmTrack, snap?.twistId]);
+
+  useEffect(() => {
+    if (phase === "lobby" || phase === "over") stopUiSpeech();
+  }, [phase]);
+
+  useEffect(() => {
+    if (snap?.phase === "play" && hud?.locked) setMissionOverlayDismissed(true);
+  }, [snap?.phase, hud?.locked]);
 
   const home = () => {
     reset();
