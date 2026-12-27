@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AREA } from "../shared/area";
-import type { ClientMsg, ServerMsg, Snapshot, ZombieKind } from "../shared/game";
+import type { BgmTrack, ClientMsg, ServerMsg, Snapshot, TimeOfDay, ZombieKind } from "../shared/game";
 import { Game, Hud } from "./engine";
-import { setSadMusicMode, startSadMusic, stopSadMusic } from "./sound";
+import { DEFAULT_BGM_TRACK, DEFAULT_TIME_OF_DAY } from "../shared/settings";
+import { applyBgmFromSnap, startSadMusic, stopSadMusic } from "./sound";
 import { Home, HudView, Lobby, Lost, Paused, Results } from "./ui";
 
 export interface Kill { key: number; name: string; kind: ZombieKind }
@@ -21,6 +22,7 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
   const [busy, setBusy] = useState(false);
   const [lost, setLost] = useState(false);
   const [storyLine, setStoryLine] = useState<{ text: string; speaker?: string } | null>(null);
+  const [guideLine, setGuideLine] = useState<{ text: string; speaker?: string } | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const game = useRef<Game | null>(null);
   const socket = useRef<WebSocket | null>(null);
@@ -40,6 +42,7 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
     setHud(null);
     setKills([]);
     setStoryLine(null);
+    setGuideLine(null);
     setLost(false);
     setBusy(false);
   }, []);
@@ -108,7 +111,7 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
     if (!id || !canvas.current) return;
     let g: Game;
     try {
-      g = new Game(canvas.current, id, send, setHud, setStoryLine);
+      g = new Game(canvas.current, id, send, setHud, setStoryLine, setGuideLine);
     } catch (e) {
       console.error(e);
       reset();
@@ -124,11 +127,9 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
 
   const phase = snap?.phase;
   useEffect(() => {
-    if (!session || !phase) return;
-    if (phase === "lobby") startSadMusic("lobby");
-    else if (phase === "play") setSadMusicMode("play");
-    else if (phase === "over") setSadMusicMode("lobby");
-  }, [session, phase]);
+    if (!session || !snap) return;
+    applyBgmFromSnap(snap.phase, snap.timer, snap.bgmTrack ?? DEFAULT_BGM_TRACK, session.code);
+  }, [session, snap?.phase, snap?.timer, snap?.bgmTrack, snap?.twistId]);
 
   const home = () => {
     reset();
@@ -138,8 +139,15 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
   if (!session) return <Home invite={invite} error={error} busy={busy} onJoin={join} />;
 
   const start = () => {
-    send({ t: "start" });
+    send({
+      t: "start",
+      timeOfDay: snap?.timeOfDay ?? DEFAULT_TIME_OF_DAY,
+      bgmTrack: snap?.bgmTrack ?? DEFAULT_BGM_TRACK,
+    });
     game.current?.lock();
+  };
+  const setOpts = (o: { timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack }) => {
+    send({ t: "opts", ...o });
   };
   const link = `${shareOrigin ?? (typeof location === "undefined" ? "" : location.origin)}/?room=${session.code}`;
   const me = snap?.players.find((p) => p.id === session.id);
@@ -156,10 +164,12 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
       ) : (
         <>
           {snap.phase === "lobby" && (
-            <Lobby snap={snap} me={me} code={session.code} link={link} onStart={start} onLeave={home} />
+            <Lobby snap={snap} me={me} code={session.code} link={link} onStart={start} onLeave={home} onOpts={setOpts} />
           )}
           {snap.phase === "over" && <Results snap={snap} me={me} onStart={start} onLeave={home} />}
-          {playing && hud && <HudView snap={snap} me={me} hud={hud} kills={kills} storyLine={storyLine} />}
+          {playing && hud && (
+            <HudView snap={snap} me={me} hud={hud} kills={kills} storyLine={storyLine} guideLine={guideLine} />
+          )}
           {playing && hud && !hud.locked && <Paused onResume={() => game.current?.lock()} onLeave={home} />}
         </>
       )}

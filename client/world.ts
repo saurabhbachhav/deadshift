@@ -21,6 +21,7 @@ export interface World {
   /** Rebuild storey meshes when match theme assignment changes. */
   resetThemes(): void;
   setPower(on: boolean): void;
+  setTimeOfDay(day: boolean): void;
   /** Kills the ceiling lights on the current floor for a while. */
   blackout(until: number): void;
   update(now: number, eye: THREE.Vector3, floor?: number): void;
@@ -481,6 +482,7 @@ export function buildWorld(scene: THREE.Scene, skinOf: (f: number) => RoomSkin):
   let activeStrips: THREE.Mesh[] = [];
   const hemi = new THREE.HemisphereLight(0x8fa3b5, 0x2b2622, 0.14);
   scene.add(sky, outside, hemi);
+  let dayMode = false;
 
   // Few real lights, because each one is paid for on every pixel. They move to whatever is closest.
   const lamps = [0, 1].map((i) => {
@@ -535,6 +537,12 @@ export function buildWorld(scene: THREE.Scene, skinOf: (f: number) => RoomSkin):
       power = on;
       beacon.color.set(on ? 0x35ff8a : 0xff2a18);
     },
+    setTimeOfDay(day) {
+      dayMode = day;
+      hemi.intensity = day ? 0.42 : 0.14;
+      hemi.color.setHex(day ? 0xffe8c8 : 0x8fa3b5);
+      hemi.groundColor.setHex(day ? 0x6a5a4a : 0x2b2622);
+    },
     blackout(until) {
       darkUntil = until;
     },
@@ -560,7 +568,8 @@ export function buildWorld(scene: THREE.Scene, skinOf: (f: number) => RoomSkin):
           lamp.next = now + (dip ? 280 + Math.random() * 650 : 1400 + Math.random() * 7000);
         }
         const wave = 0.92 + 0.08 * Math.sin(now * 0.006 + i * 2.1);
-        lamp.light.intensity = !at || dark ? 0 : (power ? 26 : 8) * lamp.level * lamp.flicker * wave;
+        const dayBoost = dayMode ? 2.1 : 1;
+        lamp.light.intensity = !at || dark ? 0 : (power ? 26 : 8) * dayBoost * lamp.level * lamp.flicker * wave;
       });
       for (let i = 0; i < activeStrips.length; i++) {
         const mat = activeStrips[i].material as THREE.MeshBasicMaterial;

@@ -10,11 +10,15 @@ import { MONDAY_MORNING, TWISTS, TwistModifiers } from "../shared/daily";
 import { ROLES, RoleId } from "../shared/roles";
 import { TalkerId, pickLine } from "../shared/zombieLines";
 import { Voice } from "./voice";
+import { GuideVoice } from "./guideVoice";
 import { ScareScheduler } from "./scares";
 import { StoryBeats } from "./storyBeats";
 import { buildPickupStapler } from "./gunMesh";
 import { ViewModel } from "./viewmodel";
 import type { RoomSkin } from "../shared/themes";
+import { animateZombie, buildZombieMesh, tagZombieHits, type ZombieActor } from "./zombieMesh";
+import { HauntFx, addBloodDecal } from "./hauntFx";
+import { SecurityGuide } from "./securityGuide";
 
 export interface Hud {
   ammo: number; reloading: boolean; locked: boolean; hurtAt: number;
@@ -31,12 +35,6 @@ const BASE_TORCH = 75;
 const BASE_TORCH_RANGE = 30;
 const BASE_FOG = 0.05;
 export const PLAYER_COLORS = ["#38bdf8", "#f472b6", "#facc15", "#a78bfa", "#fb923c", "#4ade80"];
-const LOOK: Record<ZombieKind, { shirt: number; skin: number; tie: number }> = {
-  intern: { shirt: 0xa9b7a2, skin: 0x7fa36b, tie: 0x8c1c1c },
-  runner: { shirt: 0xb5532c, skin: 0x9aa86a, tie: 0x2b2b2b },
-  stalker: { shirt: 0x0c0c0f, skin: 0xd9d4cb, tie: 0x0c0c0f },
-};
-
 interface Actor {
   group: THREE.Group; legs: THREE.Mesh[]; arms: THREE.Mesh[]; label?: THREE.Sprite;
   tx: number; tz: number; tyaw: number;
@@ -59,10 +57,16 @@ export class Game {
   private fx: Effects;
   private materials = new Map<number, THREE.MeshLambertMaterial>();
   private eyes = new THREE.MeshBasicMaterial({ color: 0xff3010, fog: false });
+  private bloodMat = new THREE.MeshLambertMaterial({ color: 0x5c0d0d });
   private haloGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private shadowGeo = new THREE.CircleGeometry(0.5, 16).rotateX(-Math.PI / 2);
   private shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false });
-  private zombies = new Map<number, Actor>();
+  private zombies = new Map<number, ZombieActor>();
+  private bloodDecals: THREE.Mesh[] = [];
+  private haunt!: HauntFx;
+  private guide = new SecurityGuide();
+  private torchMul = 1;
+  private lastFloor = 0;
   private mates = new Map<string, Actor>();
   private corpses: { actor: Actor; since: number }[] = [];
   private vm!: ViewModel;
@@ -107,6 +111,7 @@ export class Game {
   private stopAmbience: () => void;
   private hud: Hud;
   private voice = new Voice();
+  private guideVoice = new GuideVoice();
   private story = new StoryBeats();
   private scares!: ScareScheduler;
   private twist: TwistModifiers = TWISTS[0].modifiers;
@@ -122,6 +127,7 @@ export class Game {
     private send: (m: ClientMsg) => void,
     private onHud: (h: Hud) => void,
     private onSubtitle?: (line: { text: string; speaker?: string } | null) => void,
+    private onGuide?: (line: { text: string; speaker?: string } | null) => void,
   ) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -136,6 +142,7 @@ export class Game {
       this.roomSkins[f] ?? { name: COMPANIES[f].name, tagline: COMPANIES[f].line, accent: COMPANIES[f].accent });
     this.world.show(0);
     this.fx = new Effects(this.scene);
+    this.haunt = new HauntFx(this.scene, canvas);
     this.vm = new ViewModel(this.camera, this.haloMap);
     // Held low and to the side, so everything it lights throws a shadow you can see.
     this.torch.position.set(0.28, -0.25, 0.1);
@@ -181,7 +188,10 @@ export class Game {
     cancelAnimationFrame(this.frame);
     this.scares.stop();
     this.voice.dispose();
+    this.guideVoice.dispose();
     this.story.reset();
+    this.guide.reset();
+    this.haunt.dispose();
     this.cleanup.abort();
     this.stopAmbience();
     disposeAudio();
@@ -283,37 +293,13 @@ export class Game {
     for (const i of this.items) if (here.has(i.id) && !this.pickups.has(i.id)) this.pickups.set(i.id, this.buildPickup(i));
   }
 
-  private buildZombie(kind: ZombieKind, id: number): Actor {
-    const group = new THREE.Group();
-    const { shirt, skin, tie } = LOOK[kind];
-    const flesh = this.mat(skin);
-    const blood = this.mat(0x5c0d0d);
-    const trousers = this.mat(0x1d2128);
-    part(group, this.mat(shirt), [0.54, 0.68, 0.3], [0, 1.1, 0]);
-    part(group, blood, [0.22, 0.2, 0.02], [0.13, 0.98, 0.155]);
-    part(group, this.mat(tie), [0.08, 0.42, 0.02], [0, 1.2, 0.16]);
-    const head: THREE.Object3D[] = [
-      part(group, flesh, [0.35, 0.37, 0.35], [0.03, 1.65, 0.04]),
-      part(group, this.mat(0x211a15), [0.37, 0.1, 0.37], [0.03, 1.83, 0.02]),
-      part(group, blood, [0.17, 0.06, 0.02], [0.03, 1.55, 0.22]),
-      part(group, this.eyes, [0.07, 0.045, 0.02], [-0.05, 1.69, 0.22]),
-      part(group, this.eyes, [0.07, 0.045, 0.02], [0.11, 1.69, 0.22]),
-    ];
-    const legs = [-0.14, 0.14].map((x) => part(group, trousers, [0.2, 0.76, 0.22], [x, 0.38, 0]));
-    const arms = [-0.34, 0.34].map((x) => part(group, flesh, [0.13, 0.13, 0.68], [x, 1.32, 0.36]));
-    // Every part must be tagged, or it would stop bullets without counting as a hit.
-    for (const m of group.children) m.userData = { zombie: id, head: head.includes(m) };
-    if (kind === "stalker") {
-      // The Caretaker: long coat, long arms, no face to speak of.
-      part(group, this.mat(0x0c0c0f), [0.6, 0.8, 0.36], [0, 0.62, 0]).userData = { zombie: id, head: false };
-      part(group, this.mat(0x0c0c0f), [0.62, 0.06, 0.62], [0.03, 1.87, 0.04]).userData = { zombie: id, head: true };
-    }
-    this.addShadow(group);
-    group.scale.setScalar(ZOMBIES[kind].scale);
-    if (kind === "stalker") group.scale.set(1.1, 1.38, 1.1);
-    for (const m of group.children) m.castShadow = true;
-    this.scene.add(group);
-    return { group, legs, arms, tx: 0, tz: 0, tyaw: 0 };
+  private buildZombie(kind: ZombieKind, id: number): ZombieActor {
+    const actor = buildZombieMesh({ mat: (c) => this.mat(c), eyes: this.eyes, blood: this.bloodMat }, kind, id);
+    tagZombieHits(actor, id);
+    this.addShadow(actor.group);
+    for (const m of actor.group.children) if (m instanceof THREE.Mesh) m.castShadow = true;
+    this.scene.add(actor.group);
+    return actor;
   }
 
   private buildMate(name: string, color: string): Actor {
@@ -413,10 +399,19 @@ export class Game {
 
   /** Swaps in another floor and clears everything that belonged to the old one. */
   private enterFloor(f: number) {
+    const prev = this.f;
     this.f = f;
     this.world.show(f);
+    const day = this.snap?.timeOfDay === "day";
     const fog = this.scene.fog as THREE.FogExp2;
-    fog.color.set(DARK).lerp(new THREE.Color(FLOOR_TINTS[f] ?? FLOOR_TINTS[0]), 0.2);
+    fog.color.set(day ? 0x8a9aaa : DARK).lerp(new THREE.Color(FLOOR_TINTS[f] ?? FLOOR_TINTS[0]), day ? 0.35 : 0.2);
+    if (this.playing && prev !== f) {
+      const name = this.roomSkins[f]?.name ?? COMPANIES[f]?.name ?? "this zone";
+      this.guide.onFloorChange(f, name, (l) => {
+        this.onGuide?.(l);
+        this.guideVoice.speak(l.text);
+      });
+    }
     for (const a of [...this.zombies.values(), ...this.mates.values(), ...this.corpses.map((c) => c.actor)]) this.removeActor(a);
     this.zombies.clear();
     this.mates.clear();
@@ -463,8 +458,21 @@ export class Game {
     const twist = s.isMonday ? MONDAY_MORNING : TWISTS.find((t) => t.id === s.twistId) ?? TWISTS[0];
     this.twist = twist.modifiers;
     this.lightsOff = twist.modifiers.lightsOff;
+    this.applyTimeOfDay(s);
+  }
+
+  private applyTimeOfDay(s: Snapshot) {
+    const day = s.timeOfDay === "day";
+    this.world.setTimeOfDay(day);
+    this.haunt.setNight(!day);
+    this.scene.background = new THREE.Color(day ? 0x7a8a96 : DARK);
+    this.renderer.toneMappingExposure = day ? 1.58 : 1.25;
+    this.torchMul = day ? 0.42 : 1;
     const fog = this.scene.fog;
-    if (fog && "density" in fog) fog.density = BASE_FOG * this.twist.fog;
+    if (fog && "density" in fog) {
+      const base = (day ? 0.011 : BASE_FOG) * this.twist.fog;
+      fog.density = base;
+    }
   }
 
   private applySnapshot(s: Snapshot) {
@@ -494,8 +502,19 @@ export class Game {
     if (restarted) {
       this.pitch = 0;
       this.story.reset();
+      this.guide.reset();
+      this.bloodDecals.forEach((m) => {
+        this.scene.remove(m);
+        m.geometry.dispose();
+        (m.material as THREE.Material).dispose();
+      });
+      this.bloodDecals = [];
       this.playingSince = performance.now();
       this.scares.start();
+      this.guide.onMatchStart((l) => {
+        this.onGuide?.(l);
+        this.guideVoice.speak(l.text);
+      });
     }
     if (s.phase === "over" && before?.phase !== "over") {
       this.scares.stop();
@@ -531,6 +550,7 @@ export class Game {
         this.corpses.push({ actor: a, since: performance.now() });
         const p = a.group.position;
         this.fx.burst(new THREE.Vector3(p.x, 1.2 * a.group.scale.x, p.z), 0x7a1010, 22, 3.2);
+        addBloodDecal(this.scene, p.x, p.z, this.bloodDecals);
       }
     });
     const others = s.players.filter((p) => p.id !== this.myId && p.f === this.f);
@@ -547,8 +567,8 @@ export class Game {
     }
   }
 
-  private sync<K, T extends { id: K; x: number; z: number; yaw: number }>(
-    actors: Map<K, Actor>, items: T[], make: (t: T) => Actor, gone: (a: Actor, id: K) => void,
+  private sync<K, A extends Actor, T extends { id: K; x: number; z: number; yaw: number }>(
+    actors: Map<K, A>, items: T[], make: (t: T) => A, gone: (a: A, id: K) => void,
   ) {
     const live = new Set(items.map((i) => i.id));
     for (const [id, a] of actors) {
@@ -711,6 +731,14 @@ export class Game {
     this.world.update(now, this.camera.position, this.f);
     this.updateTorch(now);
     this.updateSound(now);
+  const me = this.me;
+    if (this.snap && me) {
+      this.guide.tick(this.snap, me, `${this.snap.cards.length}:${this.snap.hasFloor5Artifact}:${this.snap.power}`, (line) => {
+        this.onGuide?.(line);
+        if (line?.text) this.guideVoice.speak(line.text, { whisper: line.whisper });
+      });
+    }
+    this.haunt.update(now, this.camera.position, this.f, this.playing);
     if (now - this.lastSend > 50) {
       this.lastSend = now;
       this.send({ t: "move", f: this.f, x: this.x, z: this.z, yaw: this.yaw });
@@ -795,7 +823,7 @@ export class Game {
     const bright = BASE_TORCH * scout.torchBrightness;
     this.torch.distance = BASE_TORCH_RANGE * scout.torchRange;
   const dipped = now < this.torchDipUntil;
-    this.torch.intensity = !lit ? 0 : dipped ? 5 : bright;
+    this.torch.intensity = !lit ? 0 : dipped ? 5 : bright * this.torchMul;
     const low = me?.status === "up" && me.hp <= MAX_HP * 0.38;
     this.dangerRim.intensity = low ? 1.2 + (1 - me!.hp / MAX_HP) * 3.5 : 0;
     if (low) this.dangerRim.color.setHSL(0, 0.9, 0.45 + 0.08 * Math.sin(now * 0.012));
@@ -823,7 +851,15 @@ export class Game {
       a.arms[0].rotation.x = reach * 0.22 - 0.1;
       a.arms[1].rotation.x = -reach * 0.22 - 0.1;
     };
-    for (const a of this.zombies.values()) step(a, true);
+    for (const a of this.zombies.values()) {
+      const p = a.group.position;
+      const moving = Math.hypot(a.tx - p.x, a.tz - p.z) > 0.03;
+      p.x += (a.tx - p.x) * ease;
+      p.z += (a.tz - p.z) * ease;
+      const turn = a.tyaw - a.group.rotation.y;
+      a.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
+      animateZombie(a, moving, now, dt);
+    }
     for (const a of this.mates.values()) step(a, false);
 
     // The dead topple backwards, then sink into the ground.

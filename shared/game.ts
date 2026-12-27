@@ -4,6 +4,8 @@ import type { RoleId } from "./roles";
 import type { StoryPhase } from "./thriller";
 import type { TwistId } from "./daily";
 import type { RoomSkin } from "./themes";
+import type { BgmTrack, TimeOfDay } from "./settings";
+export type { BgmTrack, TimeOfDay } from "./settings";
 
 export * from "./building";
 export type { RoleId } from "./roles";
@@ -70,6 +72,10 @@ export interface Snapshot {
   floor5Entered: boolean;
   /** 0–1 while someone holds E at the fuse box. */
   fuseProgress: number;
+  /** Lobby + match lighting preset. */
+  timeOfDay: TimeOfDay;
+  /** Background music choice (client resolves rotate). */
+  bgmTrack: BgmTrack;
   players: PlayerSnap[]; zombies: ZombieSnap[];
 }
 
@@ -88,7 +94,8 @@ export type ServerMsg =
 
 export type ClientMsg =
   | { t: "join"; name: string; code: string | null }
-  | { t: "start" }
+  | { t: "start"; timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack }
+  | { t: "opts"; timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack }
   | { t: "move"; f: number; x: number; z: number; yaw: number }
   | { t: "shoot"; yaw: number; pitch: number; hits: { id: number; head: boolean }[] }
   | { t: "reload" }

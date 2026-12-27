@@ -9,6 +9,7 @@ import { FLOOR5_INDEX, HELIX_ARTIFACT_KIND } from "../shared/floor5Mystery";
 import { RoleId, ROLES, assignRoles } from "../shared/roles";
 import { assignRoomThemes, type RoomSkin } from "../shared/themes";
 import { canRestorePower, storyPhase } from "../shared/thriller";
+import { BgmTrack, DEFAULT_BGM_TRACK, DEFAULT_TIME_OF_DAY, TimeOfDay } from "../shared/settings";
 
 const MAX_MOVE_SPEED = 12; // generous: covers sprint plus network jitter
 const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -43,7 +44,11 @@ export class Room {
   floor5Entered = false;
   fuseProgress = 0;
   rooms: RoomSkin[] = [];
+  timeOfDay: TimeOfDay = DEFAULT_TIME_OF_DAY;
+  bgmTrack: BgmTrack = DEFAULT_BGM_TRACK;
   private daily: Daily = dailyFor(new Date());
+  private progressKey = "";
+  private lastProgressAt = 0;
   private nextId = 1;
   private spawnIn = 0;
   private scareIn = 0;
@@ -87,7 +92,15 @@ export class Room {
     if (!p) return;
     switch (m.t) {
       case "start":
-        if (id === this.host && this.phase !== "play") this.start();
+        if (id !== this.host || this.phase === "play") break;
+        if (m.timeOfDay === "day" || m.timeOfDay === "night") this.timeOfDay = m.timeOfDay;
+        if (m.bgmTrack === "a" || m.bgmTrack === "b" || m.bgmTrack === "rotate") this.bgmTrack = m.bgmTrack;
+        this.start();
+        break;
+      case "opts":
+        if (id !== this.host || this.phase === "play") break;
+        if (m.timeOfDay === "day" || m.timeOfDay === "night") this.timeOfDay = m.timeOfDay;
+        if (m.bgmTrack === "a" || m.bgmTrack === "b" || m.bgmTrack === "rotate") this.bgmTrack = m.bgmTrack;
         break;
       case "move":
         this.move(p, m);
@@ -148,7 +161,17 @@ export class Room {
     this.assignAllRoles();
     this.stock();
     this.phase = "play";
+    this.progressKey = `${this.cards.size}:${this.hasFloor5Artifact}:${this.power}`;
+    this.lastProgressAt = this.now();
     this.rebuildFields();
+  }
+
+  private noteProgress() {
+    const key = `${this.cards.size}:${this.hasFloor5Artifact}:${this.power}`;
+    if (key !== this.progressKey) {
+      this.progressKey = key;
+      this.lastProgressAt = this.now();
+    }
   }
 
   /** Lays out a fresh set of items and sleeping zombies on every floor. */
@@ -253,6 +276,7 @@ export class Room {
     this.take(p, item);
     if (item.kind === "card") this.ambush(p);
     if (item.kind === HELIX_ARTIFACT_KIND) this.ambush(p);
+    if (item.kind === "card" || item.kind === HELIX_ARTIFACT_KIND) this.noteProgress();
   }
 
   private useStation(p: Player, station: Station) {
@@ -340,6 +364,7 @@ export class Room {
     if (this.power) return;
     this.power = true;
     this.fuseProgress = 1;
+    this.noteProgress();
     this.broadcast({ t: "power" });
     for (const z of this.zombies.values()) z.awake = true;
     for (let i = 0; i < 4 + this.players.size * 2; i++) this.addZombie(Math.random() < 0.4 ? "runner" : "intern", 0, pick(SPOTS[0]), false);
@@ -600,6 +625,8 @@ export class Room {
       hasFloor5Artifact: this.hasFloor5Artifact,
       floor5Entered: this.floor5Entered,
       fuseProgress: r(this.fuseProgress),
+      timeOfDay: this.timeOfDay,
+      bgmTrack: this.bgmTrack,
       players: [...this.players.values()].map((p) => {
         const weapon = this.inHand(p);
         return {

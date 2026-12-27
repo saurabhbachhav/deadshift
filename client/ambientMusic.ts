@@ -9,6 +9,11 @@ import { audio, getMasterVolume, isMuted } from "./audio/bus";
 export const USE_CUSTOM_BGM = false;
 
 export const CUSTOM_BGM_URL = "/music/sad-bg.mp3";
+/** Track B — optional second licensed file */
+export const USE_CUSTOM_BGM_B = false;
+export const CUSTOM_BGM_URL_B = "/music/sad-bg2.mp3";
+
+export type BgmVariant = "a" | "b";
 
 const CYCLE_SEC = 72;
 const LOBBY_LEVEL = 0.3;
@@ -19,6 +24,8 @@ const MINOR = [220, 246.94, 261.63, 293.66, 329.63, 349.23, 392, 440]; // A mino
 type Mode = "off" | "lobby" | "play";
 
 export class SadAmbientMusic {
+  constructor(private readonly variant: BgmVariant = "a") {}
+
   private mode: Mode = "off";
   private root: GainNode | null = null;
   private duckGain: GainNode | null = null;
@@ -59,10 +66,11 @@ export class SadAmbientMusic {
     this.duckGain = duckGain;
     this.root = root;
 
-    if (USE_CUSTOM_BGM) {
-      this.startCustom(ctx, root);
+    const useFile = this.variant === "b" ? USE_CUSTOM_BGM_B : USE_CUSTOM_BGM;
+    if (useFile) {
+      this.startCustom(ctx, root, this.variant === "b" ? CUSTOM_BGM_URL_B : CUSTOM_BGM_URL);
     } else {
-      this.startProcedural(ctx, root, noise);
+      this.startProcedural(ctx, root, noise, this.variant);
     }
 
     document.addEventListener("visibilitychange", this.onVisibility);
@@ -166,8 +174,8 @@ export class SadAmbientMusic {
     this.raf = requestAnimationFrame(this.tickDuck);
   };
 
-  private startCustom(ctx: AudioContext, root: GainNode) {
-    const el = new Audio(CUSTOM_BGM_URL);
+  private startCustom(ctx: AudioContext, root: GainNode, url: string) {
+    const el = new Audio(url);
     el.loop = true;
     el.preload = "auto";
     el.volume = 0;
@@ -183,18 +191,18 @@ export class SadAmbientMusic {
     this.customSrc = src;
   }
 
-  private startProcedural(ctx: AudioContext, root: GainNode, noise: AudioBuffer) {
-    const padNotes = [110, 164.81, 220, 329.63];
+  private startProcedural(ctx: AudioContext, root: GainNode, noise: AudioBuffer, variant: BgmVariant) {
+    const padNotes = variant === "b" ? [82.41, 110, 146.83, 196] : [110, 164.81, 220, 329.63];
     for (let i = 0; i < padNotes.length; i++) {
       const o = ctx.createOscillator();
-      o.type = i % 2 === 0 ? "triangle" : "sine";
+      o.type = variant === "b" ? (i % 2 === 0 ? "sawtooth" : "triangle") : i % 2 === 0 ? "triangle" : "sine";
       o.frequency.value = padNotes[i];
       const f = ctx.createBiquadFilter();
       f.type = "lowpass";
       f.frequency.value = 420 + i * 80;
       f.Q.value = 0.4;
       const g = ctx.createGain();
-      g.gain.value = 0.045 + i * 0.008;
+      g.gain.value = variant === "b" ? 0.038 + i * 0.01 : 0.045 + i * 0.008;
       o.connect(f).connect(g).connect(root);
       o.start();
       this.pads.push(o);

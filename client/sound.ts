@@ -1,6 +1,8 @@
 // Game-facing audio API (synthesised — no asset files).
 
-import { SadAmbientMusic } from "./ambientMusic";
+import { BgmVariant, SadAmbientMusic } from "./ambientMusic";
+import { BgmTrack, resolveBgmVariant } from "../shared/settings";
+import type { Phase } from "../shared/game";
 import { disposeBus, isMuted, setMasterVolume as setBusVolume, setMuted as setBusMuted, getMasterVolume } from "./audio/bus";
 import { HorrorAmbience } from "./audio/ambience";
 import { playSfx, SfxName, stepForFloor, StepSurface } from "./audio/sfx";
@@ -12,6 +14,7 @@ export type { StepSurface };
 
 let ambience: HorrorAmbience | null = null;
 let sadMusic: SadAmbientMusic | null = null;
+let sadVariant: BgmVariant = "a";
 
 const DUCK_SFX: Set<SfxName> = new Set([
   "pistol", "shotgun", "smg", "rifle", "hit", "head", "kill", "hurt",
@@ -54,10 +57,22 @@ export function playScare(kind: "scream" | "lightsCut" | "lunge" | "whisper") {
   ambience?.duck(400);
 }
 
-export function startSadMusic(mode: "lobby" | "play") {
+export function startSadMusic(mode: "lobby" | "play", variant: BgmVariant = sadVariant) {
   sadMusic?.dispose();
-  sadMusic = new SadAmbientMusic();
+  sadVariant = variant;
+  sadMusic = new SadAmbientMusic(variant);
   sadMusic.start(mode);
+}
+
+/** Keep procedural/file bed aligned with lobby track choice (and rotate). */
+export function applyBgmFromSnap(phase: Phase | undefined, timer: number, track: BgmTrack, roomCode: string) {
+  const variant = resolveBgmVariant(track, roomCode, timer);
+  const mode: "lobby" | "play" = phase === "play" ? "play" : "lobby";
+  if (sadMusic && sadVariant === variant) {
+    sadMusic.setMode(mode);
+    return;
+  }
+  startSadMusic(mode, variant);
 }
 
 export function setSadMusicMode(mode: "lobby" | "play") {

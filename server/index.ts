@@ -30,9 +30,12 @@ function parse(raw: string): ClientMsg | null {
   switch (m?.t) {
     case "join":
       return typeof m.name === "string" && (m.code === null || typeof m.code === "string") ? m : null;
-    case "start":
     case "reload":
       return m;
+    case "start":
+      return m?.t === "start" ? m : null;
+    case "opts":
+      return m?.t === "opts" ? m : null;
     case "move":
       return num(m.f) && num(m.x) && num(m.z) && num(m.yaw) ? m : null;
     case "shoot":

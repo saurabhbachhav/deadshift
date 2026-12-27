@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, ReactNode, useRef, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
+import { hindiVoiceStatus } from "./guideVoice";
 import {
   BLEED_SECONDS, CARDS, COMPANIES, FLOORS, MATCH_SECONDS, MAX_HP, MAX_PLAYERS, PlayerSnap, Result, Snapshot, WEAPONS,
   ZombieKind, squadAtExit,
@@ -10,6 +11,7 @@ import { ROLES } from "../shared/roles";
 import { lobbyBriefing, ThrillerState, canRestorePower, hudObjective, hudWhisper, resultsCopy } from "../shared/thriller";
 import type { RoomSkin } from "../shared/themes";
 import { ZOMBIE_NAMES } from "../shared/zombieLines";
+import { BGM_LABELS, TIME_LABELS, type BgmTrack, type TimeOfDay } from "../shared/settings";
 import type { Kill } from "./App";
 import { Hud, PLAYER_COLORS } from "./engine";
 
@@ -105,10 +107,19 @@ const CONTROLS: [string, string][] = [
   ["E", "Pick up, open, revive"], ["R", "Reload"], ["Esc", "Free the mouse"],
 ];
 
-export function Lobby({ snap, me, code, link, onStart, onLeave }: {
+export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
   snap: Snapshot; me: PlayerSnap; code: string; link: string; onStart: () => void; onLeave: () => void;
+  onOpts: (o: { timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack }) => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [guideVoiceHint, setGuideVoiceHint] = useState("");
+  useEffect(() => {
+    const synth = typeof window !== "undefined" ? window.speechSynthesis : null;
+    const refresh = () => setGuideVoiceHint(hindiVoiceStatus(synth).lobbyHint);
+    refresh();
+    synth?.addEventListener("voiceschanged", refresh);
+    return () => synth?.removeEventListener("voiceschanged", refresh);
+  }, []);
   const field = useRef<HTMLInputElement>(null);
   const copy = async () => {
     field.current?.select();
@@ -121,6 +132,9 @@ export function Lobby({ snap, me, code, link, onStart, onLeave }: {
     }
   };
   const host = snap.players.find((p) => p.id === snap.host);
+  const isHost = me.id === snap.host;
+  const pickTime = (timeOfDay: TimeOfDay) => isHost && onOpts({ timeOfDay });
+  const pickBgm = (bgmTrack: BgmTrack) => isHost && onOpts({ bgmTrack });
   return (
     <main className="screen">
       <div className="panel lobby">
@@ -155,6 +169,24 @@ export function Lobby({ snap, me, code, link, onStart, onLeave }: {
           <ul className="roles-legend">
             {Object.values(ROLES).map((r) => <li key={r.id}><span style={{ color: r.color }}>{r.icon}</span> {r.name} — {r.description}</li>)}
           </ul>
+          <h2>Atmosphere</h2>
+          <div className="toggle-row">
+            <span>Time</span>
+            {(["night", "day"] as TimeOfDay[]).map((t) => (
+              <button key={t} type="button" className={`chip${snap.timeOfDay === t ? " on" : ""}`} disabled={!isHost}
+                onClick={() => pickTime(t)}>{t === "night" ? "Night" : "Day"}</button>
+            ))}
+          </div>
+          <p className="note subtle">{TIME_LABELS[snap.timeOfDay]}</p>
+          <div className="toggle-row">
+            <span>Music</span>
+            {(["a", "b", "rotate"] as BgmTrack[]).map((t) => (
+              <button key={t} type="button" className={`chip${snap.bgmTrack === t ? " on" : ""}`} disabled={!isHost}
+                onClick={() => pickBgm(t)}>{t === "a" ? "Track A" : t === "b" ? "Track B" : "Auto"}</button>
+            ))}
+          </div>
+          <p className="note subtle">{BGM_LABELS[snap.bgmTrack]}</p>
+          <p className="note subtle">{guideVoiceHint}</p>
           <h2>Controls</h2>
           <dl className="controls">
             {CONTROLS.map(([key, what]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{what}</dd></div>)}
@@ -210,8 +242,10 @@ function prompt(snap: Snapshot, me: PlayerSnap, use: NonNullable<Hud["use"]>): {
   }
 }
 
-export function HudView({ snap, me, hud, kills, storyLine }: {
-  snap: Snapshot; me: PlayerSnap; hud: Hud; kills: Kill[]; storyLine: { text: string; speaker?: string } | null;
+export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
+  snap: Snapshot; me: PlayerSnap; hud: Hud; kills: Kill[];
+  storyLine: { text: string; speaker?: string } | null;
+  guideLine: { text: string; speaker?: string } | null;
 }) {
   const mate = hud.use?.kind === "revive" ? snap.players.find((p) => hud.use?.kind === "revive" && p.id === hud.use.id) : undefined;
   const gun = WEAPONS[me.weapon];
@@ -219,7 +253,15 @@ export function HudView({ snap, me, hud, kills, storyLine }: {
   const tip = hud.use && me.status === "up" ? prompt(snap, me, hud.use) : null;
   const elapsed = MATCH_SECONDS - snap.timer;
   return (
-    <div className="hud">
+    <div className={`hud${snap.timeOfDay === "night" ? " night" : " day"}`}>
+      {snap.timeOfDay === "night" && <div className="haunt-vignette" aria-hidden="true" />}
+      {guideLine && (
+        <div className="cctv-feed">
+          <span className="rec" aria-hidden="true">● REC</span>
+          <small>{guideLine.speaker ?? "अज्ञात — कैमरा १२"}</small>
+          <p>{guideLine.text}</p>
+        </div>
+      )}
       {low && <div className="low-health" />}
       {hud.hurtAt > 0 && <div className="hurt" key={`hurt${hud.hurtAt}`} />}
       {hud.doorAt > 0 && <div className="through" key={`door${hud.doorAt}`} />}

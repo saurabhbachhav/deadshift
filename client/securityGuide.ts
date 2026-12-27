@@ -1,0 +1,56 @@
+import type { Snapshot } from "../shared/game";
+import { GUIDE_MATCH_START, guideFloorChange, securityGuideLine } from "../shared/guide";
+import { STATIONS, toWorld } from "../shared/game";
+
+const STALE_MS = 90_000;
+
+export type GuideHudLine = { text: string; speaker?: string; whisper?: boolean };
+
+export class SecurityGuide {
+  private lastKey = "";
+  private lastAt = 0;
+  private progressStamp = "";
+
+  reset() {
+    this.lastKey = "";
+    this.lastAt = 0;
+    this.progressStamp = "";
+  }
+
+  tick(
+    snap: Snapshot,
+    me: { id: string; f: number; x: number; z: number; status: string },
+    _serverProgressKey: string,
+    onLine: (line: GuideHudLine | null) => void,
+  ) {
+    if (snap.phase !== "play") {
+      onLine(null);
+      return;
+    }
+    const stamp = `${snap.cards.length}:${snap.hasFloor5Artifact}:${snap.power}`;
+    if (stamp !== this.progressStamp) {
+      this.progressStamp = stamp;
+      this.lastAt = performance.now();
+    }
+    const stale = performance.now() - this.lastAt > STALE_MS;
+    const liftCell = STATIONS.lift.cell;
+    const nearLift = me.f === snap.players.find((p) => p.id === me.id)?.f
+      && Math.hypot(me.x - toWorld(liftCell[0]), me.z - toWorld(liftCell[1])) < 4;
+
+    const line = securityGuideLine(snap, me, { nearLift, stale });
+    if (!line) return;
+    const key = `${line.speaker}:${line.text}`;
+    if (key === this.lastKey && performance.now() - this.lastAt < 8000 && !stale) return;
+    this.lastKey = key;
+    this.lastAt = performance.now();
+    onLine({ text: line.text, speaker: line.speaker, whisper: line.whisper });
+  }
+
+  onMatchStart(onLine: (line: GuideHudLine) => void) {
+    onLine(GUIDE_MATCH_START);
+  }
+
+  onFloorChange(f: number, roomName: string, onLine: (line: GuideHudLine) => void) {
+    onLine(guideFloorChange(f, roomName));
+  }
+}
