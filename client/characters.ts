@@ -10,6 +10,9 @@ import {
   tagZombieHits,
 } from "./zombieMesh";
 
+/** Inner model faces +Z; gameplay yaw faces −Z at rotation 0. */
+const MODEL_YAW_OFFSET = Math.PI;
+
 export const MODEL_PATHS = {
   player: "/models/player.glb",
   zombie: "/models/zombie.glb",
@@ -24,6 +27,7 @@ export interface MateActor {
   tz: number;
   tyaw: number;
   glb?: GlbAnim;
+  glbMode: boolean;
 }
 
 interface GlbAnim {
@@ -38,17 +42,27 @@ interface GlbAnim {
 let playerGltf: GLTF | null = null;
 let zombieGltf: GLTF | null = null;
 let loadPromise: Promise<void> | null = null;
+let loadWarned = false;
 
 export function preloadCharacterModels(): Promise<void> {
   if (!loadPromise) {
     const loader = new GLTFLoader();
     const tryLoad = (url: string) =>
       new Promise<GLTF | null>((resolve) => {
-        loader.load(url, (g) => resolve(g), undefined, () => resolve(null));
+        loader.load(
+          url,
+          (g) => resolve(g),
+          undefined,
+          () => resolve(null),
+        );
       });
     loadPromise = Promise.all([tryLoad(MODEL_PATHS.player), tryLoad(MODEL_PATHS.zombie)]).then(([p, z]) => {
       playerGltf = p;
       zombieGltf = z;
+      if ((!p || !z) && !loadWarned) {
+        loadWarned = true;
+        console.warn("[Deadshift] Character model load failed; using procedural meshes until GLBs are available.");
+      }
     });
   }
   return loadPromise;
@@ -71,12 +85,21 @@ function setupMixer(root: THREE.Object3D, gltf: GLTF): GlbAnim {
   const mixer = new THREE.AnimationMixer(root);
   const clips = gltf.animations;
   const mk = (clip: THREE.AnimationClip | null) => (clip ? mixer.clipAction(clip) : null);
-  const idle = mk(pickClip(clips, ["idle", "stand"]));
-  const walk = mk(pickClip(clips, ["walk", "run", "animation"])) ?? idle;
-  const run = mk(pickClip(clips, ["run", "sprint", "jog"])) ?? walk;
-  const death = mk(pickClip(clips, ["death", "die", "fall"]));
+  const idle = mk(pickClip(clips, ["idle", "stand", "tpose", "pose"]));
+  const walk = mk(pickClip(clips, ["walk", "walking", "slow", "move"])) ?? idle;
+  const run = mk(pickClip(clips, ["run", "sprint", "jog", "fast"])) ?? walk;
+  const death = mk(pickClip(clips, ["death", "die", "dying", "fall", "collapse"]));
   idle?.play();
   return { mixer, idle, walk, run, death, state: "idle" };
+}
+
+function prepareSkinned(group: THREE.Object3D) {
+  group.traverse((o) => {
+    if (!(o instanceof THREE.SkinnedMesh || o instanceof THREE.Mesh)) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    if (o instanceof THREE.SkinnedMesh) o.frustumCulled = false;
+  });
 }
 
 function tintSkinned(group: THREE.Object3D, hex: number, strength = 0.45) {
@@ -94,21 +117,42 @@ function tintSkinned(group: THREE.Object3D, hex: number, strength = 0.45) {
 }
 
 function zombieTint(group: THREE.Object3D, kind: ZombieKind) {
-  const greens: Record<ZombieKind, number> = {
-    intern: 0x6d8a5c,
-    runner: 0x8a9660,
-    stalker: 0xc8c2b8,
+  const palette: Record<ZombieKind, { color: number; strength: number; emissive: number }> = {
+    intern: { color: 0x6d8a5c, strength: 0.5, emissive: 0x1a2a14 },
+    runner: { color: 0x9a7a48, strength: 0.45, emissive: 0x2a1810 },
+    stalker: { color: 0x8a9088, strength: 0.35, emissive: 0x0f0f12 },
   };
-  tintSkinned(group, greens[kind], kind === "stalker" ? 0.25 : 0.55);
-  if (kind === "stalker") group.scale.multiplyScalar(1.15);
+  const p = palette[kind];
+  tintSkinned(group, p.color, p.strength);
+  group.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const mats = [o.material].flat();
+    for (const m of mats) {
+      if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+      m.emissive = new THREE.Color(p.emissive);
+      m.emissiveIntensity = kind === "stalker" ? 0.15 : 0.08;
+      m.roughness = Math.min(1, m.roughness + 0.15);
+    }
+  });
+  if (kind === "stalker") group.scale.multiplyScalar(1.12);
+  if (kind === "runner") group.scale.multiplyScalar(0.96);
 }
 
-function normalizeHumanScale(group: THREE.Group, targetHeight = 1.75) {
+function normalizeHumanScale(group: THREE.Group, targetHeight = 1.72) {
   const box = new THREE.Box3().setFromObject(group);
   const h = box.max.y - box.min.y;
   if (h > 0.01) group.scale.multiplyScalar(targetHeight / h);
   const box2 = new THREE.Box3().setFromObject(group);
   group.position.y -= box2.min.y;
+}
+
+function attachGlbRoot(group: THREE.Group, gltf: GLTF): { root: THREE.Group; glb: GlbAnim } {
+  const root = cloneSkinned(gltf.scene) as THREE.Group;
+  normalizeHumanScale(root);
+  root.rotation.y = MODEL_YAW_OFFSET;
+  prepareSkinned(root);
+  group.add(root);
+  return { root, glb: setupMixer(root, gltf) };
 }
 
 function tagGlbZombieHits(group: THREE.Group, zombieId: number) {
@@ -128,31 +172,27 @@ export function buildMate(name: string, color: string): MateActor {
   let legs: THREE.Mesh[] = [];
   let arms: THREE.Mesh[] = [];
   let glb: GlbAnim | undefined;
+  let glbMode = false;
 
   if (playerGltf) {
-    const root = cloneSkinned(playerGltf.scene) as THREE.Group;
-    normalizeHumanScale(root);
-    tintSkinned(root, new THREE.Color(color).getHex(), 0.35);
-    root.rotation.y = Math.PI;
-    group.add(root);
-    glb = setupMixer(root, playerGltf);
+    const built = attachGlbRoot(group, playerGltf);
+    glb = built.glb;
+    tintSkinned(built.root, new THREE.Color(color).getHex(), 0.28);
+    glbMode = true;
   } else {
     const built = buildBoxMate(group, color);
     legs = built.legs;
     arms = built.arms;
   }
 
-  const label = nameTag(name, color);
-  group.add(label);
-  return { group, legs, arms, label, tx: 0, tz: 0, tyaw: 0, glb };
+  const label = name ? nameTag(name, color) : undefined;
+  if (label) group.add(label);
+  return { group, legs, arms, label, tx: 0, tz: 0, tyaw: 0, glb, glbMode };
 }
 
 /** Local player body (third-person); no name tag. */
 export function buildLocalBody(color: string): MateActor {
-  const a = buildMate("", color);
-  a.label?.removeFromParent();
-  a.label = undefined;
-  return a;
+  return buildMate("", color);
 }
 
 function buildBoxMate(group: THREE.Group, color: string) {
@@ -179,18 +219,14 @@ function buildBoxMate(group: THREE.Group, color: string) {
 export function buildZombieCharacter(mats: ZombieMats, kind: ZombieKind, id: number): ZombieActor {
   if (zombieGltf) {
     const group = new THREE.Group();
-    const root = cloneSkinned(zombieGltf.scene) as THREE.Group;
-    normalizeHumanScale(root, 1.65);
-    zombieTint(root, kind);
-    root.rotation.y = Math.PI;
-    group.add(root);
-    group.scale.multiplyScalar(ZOMBIES[kind].scale);
-    const glb = setupMixer(root, zombieGltf);
+    const built = attachGlbRoot(group, zombieGltf);
+    normalizeHumanScale(built.root, 1.68 * ZOMBIES[kind].scale);
+    zombieTint(built.root, kind);
     const actor: ZombieActor & { glb?: GlbAnim } = {
       group,
       legs: [],
       arms: [],
-      torso: root as unknown as THREE.Mesh,
+      torso: built.root as unknown as THREE.Mesh,
       headMeshes: [],
       id,
       kind,
@@ -199,7 +235,7 @@ export function buildZombieCharacter(mats: ZombieMats, kind: ZombieKind, id: num
       tx: 0,
       tz: 0,
       tyaw: 0,
-      glb,
+      glb: built.glb,
     };
     tagGlbZombieHits(group, id);
     return actor;
@@ -233,22 +269,22 @@ export function animateMate(a: MateActor, moving: boolean, sprinting: boolean, d
       return;
     }
     const next: GlbAnim["state"] = !moving ? "idle" : sprinting ? "run" : "walk";
-    setGlbState(a.glb, next, sprinting ? 1.15 : 1);
+    setGlbState(a.glb, next, sprinting ? 1.12 : 1);
     a.glb.mixer.update(dt);
     return;
   }
   const swing = moving ? Math.sin(now * 0.009 + a.group.id) : 0;
-  a.legs[0].rotation.x = swing * 0.55;
-  a.legs[1].rotation.x = -swing * 0.55;
+  if (a.legs[0]) a.legs[0].rotation.x = swing * 0.55;
+  if (a.legs[1]) a.legs[1].rotation.x = -swing * 0.55;
 }
 
 type ZombieWithGlb = ZombieActor & { glb?: GlbAnim };
 
 export function animateZombieCharacter(a: ZombieWithGlb, moving: boolean, now: number, dt: number) {
   if (a.glb) {
-    if (a.glb.state !== "death") setGlbState(a.glb, moving ? "walk" : "idle", moving ? 0.85 + (a.id % 5) * 0.03 : 1);
+    if (a.glb.state !== "death") setGlbState(a.glb, moving ? "walk" : "idle", moving ? 0.82 + (a.id % 5) * 0.03 : 1);
     a.glb.mixer.update(dt);
-    if (moving) a.group.position.y = Math.max(0, Math.sin(now * 0.004 + a.shamble) * 0.03);
+    if (moving) a.group.position.y = Math.max(0, Math.sin(now * 0.004 + a.shamble) * 0.02);
     return;
   }
   animateZombie(a, moving, now, dt);
@@ -294,6 +330,6 @@ function nameTag(name: string, color: string) {
   map.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, fog: false }));
   sprite.scale.set(1.5, 0.375, 1);
-  sprite.position.y = 2.2;
+  sprite.position.y = 2.05;
   return sprite;
 }

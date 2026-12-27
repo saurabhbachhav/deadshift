@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AREA } from "../shared/area";
 import type { BgmTrack, ClientMsg, ServerMsg, Snapshot, TimeOfDay, ZombieKind } from "../shared/game";
+import { preloadCharacterModels } from "./characters";
 import { Game } from "./engine";
 import type { Hud } from "./hudTypes";
 import { normalizeSnapshot } from "./snapshot";
@@ -118,19 +119,26 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
   const id = session?.id;
   useEffect(() => {
     if (!id || !canvas.current) return;
-    let g: Game;
-    try {
-      g = new Game(canvas.current, id, send, setHud, setStoryLine, setGuideLine);
-    } catch (e) {
-      console.error(e);
-      reset();
-      setError("This browser couldn't start the 3D view. Try the latest Chrome or Edge with hardware acceleration on.");
-      return;
-    }
-    game.current = g;
+    let g: Game | null = null;
+    let cancelled = false;
+    void (async () => {
+      try {
+        await preloadCharacterModels();
+        if (cancelled || !canvas.current) return;
+        g = new Game(canvas.current, id, send, setHud, setStoryLine, setGuideLine);
+        game.current = g;
+      } catch (e) {
+        console.error(e);
+        if (!cancelled) {
+          reset();
+          setError("This browser couldn't start the 3D view. Try the latest Chrome or Edge with hardware acceleration on.");
+        }
+      }
+    })();
     return () => {
+      cancelled = true;
+      if (g) g.dispose();
       game.current = null;
-      g.dispose();
     };
   }, [id, send, reset]);
 

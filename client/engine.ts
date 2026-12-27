@@ -565,7 +565,7 @@ export class Game {
     for (const p of others) {
       const a = this.mates.get(p.id)!;
       const down = p.status === "down";
-      a.tyaw = p.yaw + Math.PI;
+      a.tyaw = p.yaw;
       a.group.visible = p.status !== "dead";
       a.group.rotation.x = down ? -Math.PI / 2 : 0;
       a.group.position.y = down ? 0.25 : 0;
@@ -893,7 +893,7 @@ export class Game {
         this.scene.add(this.localBody.group);
       }
       this.localBody.group.position.set(this.x, 0, this.z);
-      this.localBody.group.rotation.y = this.yaw + Math.PI;
+      this.localBody.group.rotation.y = this.yaw;
       this.localBody.group.visible = this.thirdPerson && !this.aiming;
       animateMate(this.localBody, localMoving, localSprint, dt, now);
     } else if (this.localBody) {
