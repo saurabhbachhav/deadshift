@@ -89,6 +89,10 @@ const S = {
   musicPersonal: { hi: "Mera music", en: "My music" },
   musicPersonalMuted: { hi: "Muted (sirf tumhare liye)", en: "Muted (just for you)" },
   musicPersonalOn: { hi: "On (room allow kare to)", en: "On (if room allows)" },
+  floorWord: { hi: "मंज़िल", en: "FLOOR" },
+  lobbyWord: { hi: "लॉबी", en: "LOBBY" },
+  streetWord: { hi: "सड़क / आँगन", en: "STREET / COURTYARD" },
+  stairsWord: { hi: "Seedhi", en: "Stairs" },
 } as const satisfies Record<string, Bilingual>;
 
 export type StringKey = keyof typeof S;

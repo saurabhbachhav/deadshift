@@ -281,7 +281,7 @@ export const ceilingTiles = () => texture(128, 128, (g) => {
 export const wallPaint = (base: string, accent: string) => texture(128, 384, (g) => {
   rect(g, base, 0, 0, 128, 384);
   speckle(g, 384, 2500, 0.05);
-  rect(g, accent, 0, 236, 128, 12);
+  rect(g, accent, 0, 230, 128, 18);
   rect(g, "rgba(0,0,0,.28)", 0, 248, 128, 136);
   rect(g, "#1c1a18", 0, 366, 128, 18);
   const grime = g.createLinearGradient(0, 0, 0, 384);
@@ -323,6 +323,42 @@ export const label = (words: string, bg: string, fg: string) => texture(1024, 16
   g.textAlign = "center";
   g.textBaseline = "middle";
   g.fillText(words, 512, 84, 960);
+});
+
+/** Big painted floor number with the storey name, for walls beside the stairs. */
+export const floorPlate = (glyph: string, title: string, company: string, accent: string) => texture(512, 640, (g) => {
+  rect(g, "#0d0f12", 0, 0, 512, 640);
+  rect(g, accent, 0, 0, 512, 22);
+  rect(g, accent, 0, 618, 512, 22);
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillStyle = accent;
+  g.font = "bold 400px 'Arial Narrow', Arial, sans-serif";
+  g.fillText(glyph, 256, 250, 470);
+  g.fillStyle = "#f2efe6";
+  g.font = "bold 64px 'Arial Narrow', Arial, sans-serif";
+  g.fillText(title, 256, 492, 470);
+  g.fillStyle = "#b9b4a8";
+  g.font = "bold 40px 'Arial Narrow', Arial, sans-serif";
+  g.fillText(company.toUpperCase(), 256, 568, 480);
+  speckle(g, 640, 1800, 0.06);
+});
+
+/** Two-line glowing stair sign: arrow + floor on top, storey name below. */
+export const stairSign = (top: string, bottom: string, accent: string) => texture(1024, 320, (g) => {
+  rect(g, "#06180e", 0, 0, 1024, 320);
+  g.strokeStyle = "#8dffb9";
+  g.lineWidth = 8;
+  g.strokeRect(12, 12, 1000, 296);
+  rect(g, accent, 24, 214, 976, 6);
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillStyle = "#b8ffd0";
+  g.font = "bold 132px 'Arial Narrow', Arial, sans-serif";
+  g.fillText(top, 512, 120, 960);
+  g.fillStyle = accent;
+  g.font = "bold 58px 'Arial Narrow', Arial, sans-serif";
+  g.fillText(bottom.toUpperCase(), 512, 262, 960);
 });
 
 function smear(g: CanvasRenderingContext2D, x: number, y: number) {

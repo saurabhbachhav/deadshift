@@ -2,11 +2,11 @@ import * as THREE from "three";
 import {
   COMPANIES, CORE, FLOORS, FLOOR_HEIGHT, MAP_H, MAP_W, NEIGHBOURS, PARKS, PLANS, STATIONS, STREET_F, STREETS, Station, hasStation, toWorld,
 } from "../shared/game";
-import type { RoomSkin } from "../shared/themes";
+import { floorAccent, floorGlyph, floorTag, type RoomSkin } from "../shared/themes";
 import type { Point } from "../shared/area";
 import {
-  FLOOR, GROUND_FLOOR, asphalt, books, carpet, ceilingTiles, concrete, exitDoor, fuseBox, grass, label, liftDoors, paving,
-  servers, shopfronts, stairDoor, stain, tiles, upperFloors, wallPaint, wood,
+  FLOOR, GROUND_FLOOR, asphalt, books, carpet, ceilingTiles, concrete, exitDoor, floorPlate, fuseBox, grass, label, liftDoors, paving,
+  servers, shopfronts, stain, stairSign, tiles, upperFloors, wallPaint, wood,
 } from "./textures";
 
 export const DARK = 0x040506;
@@ -27,6 +27,9 @@ export interface World {
   update(now: number, eye: THREE.Vector3, floor?: number): void;
 }
 
+/** Unit-cube corners (index = x + 2y + 4z), wound so every face points outward. */
+const BOX_FACES = [[1, 3, 7, 5], [0, 4, 6, 2], [2, 6, 7, 3], [0, 1, 5, 4], [4, 5, 7, 6], [0, 2, 3, 1]];
+
 /** Collects triangles, so a whole layer is one draw call. */
 class Builder {
   private pos: number[] = [];
@@ -39,6 +42,22 @@ class Builder {
       this.uv.push(uvs[i][0], uvs[i][1]);
       this.normal.push(n[0], n[1], n[2]);
     });
+  }
+
+  /** A transformed unit cube, UVs in world metres so textures don't stretch. */
+  box(m: THREE.Matrix4, uvScale = 1.5) {
+    const c = Array.from({ length: 8 }, (_, i) =>
+      new THREE.Vector3((i & 1) - 0.5, ((i >> 1) & 1) - 0.5, ((i >> 2) & 1) - 0.5).applyMatrix4(m));
+    const e1 = new THREE.Vector3();
+    const e2 = new THREE.Vector3();
+    for (const [a, b, d, e] of BOX_FACES) {
+      const n = e1.subVectors(c[b], c[a]).cross(e2.subVectors(c[d], c[a])).normalize().toArray();
+      const v = c[a].distanceTo(c[b]) / uvScale;
+      const u = c[a].distanceTo(c[e]) / uvScale;
+      const p = [c[a], c[b], c[d], c[e]].map((q) => q.toArray());
+      this.tri([p[0], p[1], p[2]], [[0, 0], [0, v], [u, v]], n);
+      this.tri([p[0], p[2], p[3]], [[0, 0], [u, v], [u, 0]], n);
+    }
   }
 
   mesh(mat: THREE.Material) {
@@ -238,9 +257,16 @@ function makeStock() {
     deadTube: paint(0x565b58),
     liveTube: lit(0xdfe8d0),
     liftFace: new THREE.MeshLambertMaterial({ map: liftDoors(), emissive: 0x220806 }),
-    door: new THREE.MeshLambertMaterial({ map: stairDoor() }),
     exit: new THREE.MeshLambertMaterial({ map: exitDoor() }),
     fuse: new THREE.MeshLambertMaterial({ map: fuseBox(), emissive: 0x1a1408 }),
+    ...(() => {
+      const grit = concrete();
+      return {
+        stairRock: new THREE.MeshLambertMaterial({ map: grit, color: 0x9a948c }),
+        stairWall: new THREE.MeshLambertMaterial({ map: grit, color: 0x625e59 }),
+      };
+    })(),
+    stairLamp: lit(0xffe2a8),
   };
 }
 type Stock = ReturnType<typeof makeStock>;
@@ -252,7 +278,180 @@ interface Level { group: THREE.Group; solids: THREE.Object3D[]; lamps: THREE.Vec
 
 function defaultSkin(f: number): RoomSkin {
   const c = COMPANIES[f];
-  return { name: c.name, tagline: c.line, accent: c.accent };
+  return { name: c.name, tagline: c.line, accent: floorAccent(f) };
+}
+
+/** Two flights of eight per storey, switching back at a half landing. */
+const FLIGHT = 8;
+const RISE = FLOOR_HEIGHT / (FLIGHT * 2);
+const TREAD = 0.21;
+/** Stairwell inside the core, three metres deep behind each stair door. */
+const WELL_DEPTH = 3;
+const WELL_HALF = (CORE.z1 + 1 - CORE.z0) / 2;
+const DOOR_HALF = 0.7;
+
+function inWell(f: number, x: number, z: number) {
+  if (z < CORE.z0 || z > CORE.z1) return false;
+  if (hasStation(f, "up") && x >= CORE.x0 && x < CORE.x0 + WELL_DEPTH) return true;
+  return hasStation(f, "down") && x > CORE.x1 - WELL_DEPTH && x <= CORE.x1;
+}
+
+/**
+ * The stairwell seen through the up (west) or down (east) door. Purely visual: the core stays
+ * solid on the server and E at the door still moves you, but the steps line up with the doorway.
+ */
+function buildStairwell(
+  f: number, dir: 1 | -1, s: Stock, wall: THREE.Material, kit: Kit, group: THREE.Group, solids: THREE.Object3D[],
+  lamps: THREE.Vector3[], toSkin: RoomSkin, hereSkin: RoomSkin,
+) {
+  const up = dir > 0;
+  const sx = up ? 1 : -1;
+  const xd = up ? CORE.x0 : CORE.x1 + 1;
+  const zc = CORE.z0 + WELL_HALF;
+  const X = (d: number) => xd + sx * d;
+  const W = WELL_HALF;
+  const T = 0.18;
+  const top = up ? FLOOR_HEIGHT + 2.6 : HEIGHT;
+  const bottom = up ? -0.25 : -FLOOR_HEIGHT - 0.25;
+  const accent = floorAccent(f);
+  const target = f + dir;
+  const rock = new Builder();
+  const shell = new Builder();
+  const steel = new Builder();
+  const nosing = new Builder();
+  const glow = new Builder();
+  const m = new THREE.Matrix4();
+  const flat = new THREE.Quaternion();
+  const along = new THREE.Vector3(1, 0, 0);
+  const box = (b: Builder, d0: number, y0: number, s0: number, d1: number, y1: number, s1: number) =>
+    b.box(m.compose(
+      new THREE.Vector3((X(d0) + X(d1)) / 2, (y0 + y1) / 2, zc + (s0 + s1) / 2),
+      flat,
+      new THREE.Vector3(Math.abs(d1 - d0), Math.abs(y1 - y0), Math.abs(s1 - s0)),
+    ));
+  /** A straight bar from a to b given as [depth, y, side]; w across, h up. */
+  const bar = (b: Builder, a: number[], c: number[], w: number, h = w) => {
+    const pa = new THREE.Vector3(X(a[0]), a[1], zc + a[2]);
+    const pc = new THREE.Vector3(X(c[0]), c[1], zc + c[2]);
+    const q = new THREE.Quaternion().setFromUnitVectors(along, pc.clone().sub(pa).normalize());
+    b.box(m.compose(pa.clone().add(pc).multiplyScalar(0.5), q, new THREE.Vector3(pa.distanceTo(pc), h, w)));
+  };
+
+  // Corridor-facing skin, painted like the rest of the floor, with the doorway left open.
+  for (const [s0, s1] of [[-W, -W + 1], [-W + 1, -DOOR_HALF], [DOOR_HALF, W - 1], [W - 1, W]]) {
+    kit.add(s.cube, wall, [0.06, HEIGHT, s1 - s0], [X(0.03), HEIGHT / 2, zc + (s0 + s1) / 2], true);
+  }
+  kit.add(s.cube, wall, [0.06, HEIGHT - 2.4, DOOR_HALF * 2], [X(0.03), 2.4 + (HEIGHT - 2.4) / 2, zc], true);
+  for (let d = 0; d < WELL_DEPTH; d++) {
+    for (const side of [-1, 1]) kit.add(s.cube, wall, [1, HEIGHT, 0.06], [X(d + 0.5), HEIGHT / 2, zc + side * (W - 0.03)], true);
+  }
+
+  // Concrete shell, floor and ceiling.
+  box(shell, 0.06, bottom, -W + 0.06, T, top, -DOOR_HALF);
+  box(shell, 0.06, bottom, DOOR_HALF, T, top, W - 0.06);
+  box(shell, 0.06, 2.4, -DOOR_HALF, T, top, DOOR_HALF);
+  if (!up) box(shell, 0.06, bottom, -DOOR_HALF, T, -0.3, DOOR_HALF);
+  box(shell, WELL_DEPTH - 0.12, bottom, -W, WELL_DEPTH, top, W);
+  for (const side of [-1, 1]) box(shell, 0.06, bottom, side * (W - 0.06), WELL_DEPTH, top, side * (W - T));
+  box(shell, T, top, -W, WELL_DEPTH, top + 0.15, W);
+  box(rock, T, bottom, -W + T, WELL_DEPTH - 0.12, bottom + 0.25, W - T);
+  if (!up) box(rock, 0.06, -0.3, -W + T, 0.85, 0, W - T);
+  // Floor-colour band at hand height round every landing.
+  const band = new THREE.MeshBasicMaterial({ color: new THREE.Color(accent).multiplyScalar(0.55) });
+  for (const y of [0, dir * FLIGHT * RISE, dir * FLIGHT * 2 * RISE]) {
+    box(nosing, WELL_DEPTH - 0.125, y + 1.05, -W + T, WELL_DEPTH - 0.115, y + 1.17, W - T);
+    for (const side of [-1, 1]) box(nosing, T, y + 1.05, side * (W - T), WELL_DEPTH - 0.12, y + 1.17, side * (W - T - 0.01));
+  }
+
+  // Door frame and threshold plate.
+  box(steel, -0.03, -0.3, -DOOR_HALF, T + 0.02, 0.006, DOOR_HALF);
+  for (const side of [-1, 1]) box(steel, -0.04, 0, side * DOOR_HALF, T + 0.02, 2.44, side * (DOOR_HALF + 0.07));
+  box(steel, -0.04, 2.4, -DOOR_HALF - 0.07, T + 0.02, 2.48, DOOR_HALF + 0.07);
+
+  /** Steps from y0 along depth d0 → d0 + n·step; each climbs RISE in the stair direction. */
+  const flight = (d0: number, step: number, y0: number, s0: number, s1: number, fill: boolean) => {
+    const edges: number[][] = [];
+    for (let k = 0; k < FLIGHT - 1; k++) {
+      const a = d0 + k * step;
+      const b = a + step;
+      const yTop = y0 + dir * (k + 1) * RISE;
+      box(rock, a, fill ? 0 : yTop - 0.32, s0, b, yTop, s1);
+      const edge = dir > 0 ? a : b;
+      const inward = Math.sign(dir > 0 ? step : -step) * 0.05;
+      box(nosing, edge, yTop, s0 + 0.04, edge + inward, yTop + 0.012, s1 - 0.04);
+      edges.push([(a + b) / 2, yTop]);
+    }
+    for (const side of [s0, s1]) {
+      const out = side === s0 ? -0.03 : 0.03;
+      const first = edges[0];
+      const last = edges[edges.length - 1];
+      bar(steel, [first[0] - step / 2, first[1] - 0.2, side + out], [last[0] + step / 2, last[1] - 0.2, side + out], 0.05, 0.4);
+    }
+    return edges;
+  };
+  const rails = (edges: number[][], side: number, posts: boolean) => {
+    const first = edges[0];
+    const last = edges[edges.length - 1];
+    bar(steel, [first[0], first[1] + 0.92, side], [last[0], last[1] + 0.92, side], 0.05);
+    if (!posts) return;
+    for (let k = 0; k < edges.length; k += 2) bar(steel, [edges[k][0], edges[k][1], side], [edges[k][0], edges[k][1] + 0.92, side], 0.035);
+    bar(steel, [last[0], last[1], side], [last[0], last[1] + 0.92, side], 0.035);
+  };
+
+  const landingAt = 0.85 + (FLIGHT - 1) * TREAD;
+  const halfY = dir * FLIGHT * RISE;
+  const fullY = dir * FLIGHT * 2 * RISE;
+  const centre = flight(0.85, TREAD, 0, -DOOR_HALF, DOOR_HALF, up);
+  for (const side of [-1, 1]) rails(centre, side * (DOOR_HALF + 0.02), true);
+  box(rock, landingAt, halfY - 0.25, -W + T, WELL_DEPTH - 0.12, halfY, W - T);
+  for (const side of [-1, 1]) {
+    const [s0, s1] = side < 0 ? [-W + T, -0.85] : [0.85, W - T];
+    const back = flight(landingAt, -TREAD, halfY, s0, s1, false);
+    rails(back, side * 0.83, true);
+    rails(back, side * (W - T - 0.06), false);
+  }
+  if (up) {
+    box(rock, T, fullY - 0.25, -W + T, 0.85, fullY, W - T);
+    bar(steel, [0.85, fullY + 0.95, -0.85], [0.85, fullY + 0.95, 0.85], 0.05);
+    for (const side of [-0.85, 0, 0.85]) bar(steel, [0.85, fullY, side], [0.85, fullY + 0.95, side], 0.035);
+  } else {
+    for (const side of [-1, 1]) {
+      bar(steel, [0.85, 0.95, side * (DOOR_HALF + 0.02)], [0.85, 0.95, side * (W - T)], 0.05);
+      bar(steel, [0.85, 0, side * 1.6], [0.85, 0.95, side * 1.6], 0.035);
+    }
+  }
+
+  // One caged lamp per landing.
+  for (const [d, y] of [[T + 0.04, 2.6], [WELL_DEPTH - 0.2, halfY + 2.25], ...(up ? [[T + 0.04, fullY + 2.2]] : [])]) {
+    box(glow, d, y, -0.3, d + 0.06, y + 0.08, 0.3);
+    box(steel, d - 0.01, y + 0.08, -0.34, d + 0.08, y + 0.1, 0.34);
+  }
+  lamps.push(new THREE.Vector3(X(WELL_DEPTH - 0.7), halfY + 2, zc));
+
+  for (const [b, mat] of [[shell, s.stairWall], [rock, s.stairRock], [steel, s.steel], [nosing, band], [glow, s.stairLamp]] as const) {
+    const mesh = b.mesh(mat);
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    if (b === shell || b === rock) solids.push(mesh);
+  }
+
+  // Signs: where it goes above the door and on the half landing, which floor you're on beside it.
+  const facing = -sx * Math.PI / 2;
+  const sign = (map: THREE.Texture, w: number, h: number, d: number, y: number, side: number, turn = facing, tint = 0xffffff) => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, color: tint }));
+    mesh.position.set(X(d), y, zc + side);
+    mesh.rotation.y = turn;
+    group.add(mesh);
+  };
+  const arrow = `${up ? "↑" : "↓"} ${floorTag(target)}`;
+  const where = stairSign(arrow, toSkin.name, floorAccent(target));
+  sign(where, 1.6, 0.5, -0.02, 2.69, 0);
+  sign(where, 1.9, 0.6, WELL_DEPTH - 0.13, halfY + 1.45, 0, facing, 0xd8d8d8);
+  sign(floorPlate(floorGlyph(f), floorTag(f), hereSkin.name, accent), 1.0, 1.25, -0.02, 1.55, -1.6, facing, 0xe0e0e0);
+  // A blade sign sticking out of the wall, readable from down the corridor.
+  const blade = stairSign(`SEEDHI ${up ? "↑" : "↓"}`, floorTag(target), floorAccent(target));
+  bar(steel, [0, 2.8, 1.45], [-0.95, 2.8, 1.45], 0.03);
+  for (const turn of [0, Math.PI]) sign(blade, 0.86, 0.27, -0.5, 2.62, 1.45 + (turn ? -0.006 : 0.006), turn);
 }
 
 function buildFloor(f: number, s: Stock, skin: RoomSkin, nameOf: (floor: number) => RoomSkin): Level {
@@ -260,7 +459,8 @@ function buildFloor(f: number, s: Stock, skin: RoomSkin, nameOf: (floor: number)
   const solids: THREE.Object3D[] = [];
   const kit = new Kit();
   const plan = PLANS[f];
-  const { name, tagline: line, accent } = skin;
+  const { name, tagline: line } = skin;
+  const accent = floorAccent(f);
   const trim = new THREE.MeshLambertMaterial({ color: accent });
   const neon = new THREE.MeshBasicMaterial({ color: new THREE.Color(accent).multiplyScalar(0.55) });
   const wall = new THREE.MeshLambertMaterial({ map: wallPaint(WALL_TINT[f], accent) });
@@ -305,6 +505,7 @@ function buildFloor(f: number, s: Stock, skin: RoomSkin, nameOf: (floor: number)
           }
           break;
         case "#":
+          if (inWell(f, x, z)) break;
           add(wall, 1, HEIGHT, 1, 0, HEIGHT / 2, 0, true, 0, s.cube, true);
           break;
         case "W": {
@@ -423,9 +624,12 @@ function buildFloor(f: number, s: Stock, skin: RoomSkin, nameOf: (floor: number)
       }
     }
   }
+  if (hasStation(f, "up")) buildStairwell(f, 1, s, wall, kit, group, solids, lamps, nameOf(f + 1), skin);
+  if (hasStation(f, "down")) buildStairwell(f, -1, s, wall, kit, group, solids, lamps, nameOf(f - 1), skin);
   kit.finish(group, solids);
   const floorMap = FLOORING[f]();
-  const carpetMesh = ground.mesh(new THREE.MeshLambertMaterial({ map: floorMap, color: FLOOR_TINTS[f] }));
+  const floorTint = new THREE.Color(FLOOR_TINTS[f]).lerp(new THREE.Color(accent), 0.16);
+  const carpetMesh = ground.mesh(new THREE.MeshLambertMaterial({ map: floorMap, color: floorTint }));
   const ceilingMesh = roof.mesh(s.ceiling);
   for (const mesh of [carpetMesh, ceilingMesh]) {
     mesh.receiveShadow = true;
@@ -435,40 +639,11 @@ function buildFloor(f: number, s: Stock, skin: RoomSkin, nameOf: (floor: number)
 
   // Doors and signs on the stair and lift core.
   const text = (words: string, bg: string, fg: string) => new THREE.MeshBasicMaterial({ map: label(words, bg, fg) });
-  const west = CORE.x0 - 0.02;
-  const east = CORE.x1 + 1.02;
   const north = CORE.z0 - 0.02;
   const south = CORE.z1 + 1.02;
-  const stairMat = new THREE.MeshLambertMaterial({ color: 0x4a443c });
-  if (hasStation(f, "up")) {
-    plane(s.door, 1.5, 2.3, west, 1.15, 14.5, -Math.PI / 2);
-    const up = nameOf(f + 1).name.slice(0, 20).toUpperCase();
-    plane(text(`→ ${up}`, "#0b3a22", "#c9f5d8"), 2.2, 0.36, west, 2.55, 14.5, -Math.PI / 2);
-    plane(text("SEEDHI ↑", "#0f2d18", "#9ef0b0"), 1.35, 0.42, west - 0.85, 2.35, 13.2, -Math.PI / 2);
-    for (let i = 0; i < 9; i++) {
-      const step = new THREE.Mesh(s.cube, stairMat);
-      step.scale.set(1.25, 0.12, 0.42);
-      step.position.set(west - 0.55, 0.06 + i * 0.12, 13.4 + i * 0.11);
-      step.receiveShadow = true;
-      group.add(step);
-    }
-  }
-  if (hasStation(f, "down")) {
-    plane(s.door, 1.5, 2.3, east, 1.15, 14.5, Math.PI / 2);
-    const dn = nameOf(f - 1).name.slice(0, 20).toUpperCase();
-    plane(text(`→ ${dn}`, "#0b3a22", "#c9f5d8"), 2.2, 0.36, east, 2.55, 14.5, Math.PI / 2);
-    plane(text("SEEDHI ↓", "#0f2d18", "#9ef0b0"), 1.35, 0.42, east + 1.85, 2.35, 15.6, Math.PI / 2);
-    for (let i = 0; i < 9; i++) {
-      const step = new THREE.Mesh(s.cube, stairMat);
-      step.scale.set(1.25, 0.12, 0.42);
-      step.position.set(east + 1.55, 0.06 + i * 0.12, 15.6 - i * 0.11);
-      step.receiveShadow = true;
-      group.add(step);
-    }
-  }
   plane(s.liftFace, 1.8, 2.4, 22.5, 1.2, south, 0);
   plane(text("LIFT", "#141210", accent), 1.2, 0.36, 25.2, 1.92, south, 0);
-  plane(text(name.toUpperCase(), "#141210", accent), 5.4, 0.68, 23, 1.95, north, Math.PI);
+  plane(text(`${floorTag(f)} · ${name.toUpperCase()}`, "#141210", accent), 5.4, 0.68, 23, 1.95, north, Math.PI);
   plane(text(line, "#141210", "#a8a294"), 4, 0.36, 23, 1.38, north, Math.PI);
   const bar = new THREE.Mesh(s.cube, neon);
   bar.scale.set(5.6, 0.05, 0.05);
@@ -588,6 +763,7 @@ export function buildWorld(scene: THREE.Scene, skinOf: (f: number) => RoomSkin):
   const liftGlow = new THREE.PointLight(0xff3b18, 0, 10);
   liftGlow.position.set(22.5, 2.35, toWorld(CORE.z1 + 1));
   scene.add(beacon, liftGlow);
+  const accentNow = new THREE.Color(floorAccent(0));
 
   return {
     solids: [],
@@ -625,6 +801,8 @@ export function buildWorld(scene: THREE.Scene, skinOf: (f: number) => RoomSkin):
       activeStrips = level.strips;
       outside.position.y = f === STREET_F ? 0 : -Math.max(0, f) * FLOOR_HEIGHT - 0.2;
       darkUntil = 0;
+      accentNow.set(floorAccent(f));
+      for (const lamp of lamps) lamp.light.color.setHex(0xdfe8c8).lerp(accentNow, 0.15);
       const tint = new THREE.Color(f === STREET_F ? 0x6b8f71 : FLOOR_TINTS[f] ?? FLOOR_TINTS[0]);
       hemi.color.lerpColors(new THREE.Color(f === STREET_F ? 0x9ab0c4 : 0x6a7888), tint, f === STREET_F ? 0.5 : 0.35);
       hemi.groundColor.setHex(0x1a1412).lerp(tint, 0.12);
@@ -677,7 +855,9 @@ export function buildWorld(scene: THREE.Scene, skinOf: (f: number) => RoomSkin):
         const on = dark ? 0.03 : 0.25 + phase * 0.12;
         mat.color.setRGB(1, 0.08 + on * 0.35, on * 0.05);
       }
-      stock.liveTube.color.setHex(0xdfe8d0).multiplyScalar(dark ? 0.03 : (power ? 1 : 0.55) * lamps[0].level);
+      stock.liveTube.color.setHex(0xdfe8d0).lerp(accentNow, 0.18).multiplyScalar(dark ? 0.03 : (power ? 1 : 0.55) * lamps[0].level);
+      const buzz = Math.sin(now * 0.031) * Math.sin(now * 0.0117) > 0.9 ? 0.35 : 0.9 + 0.1 * Math.sin(now * 0.02);
+      stock.stairLamp.color.setHex(0xffe2a8).multiplyScalar(dark ? 0.05 : buzz);
     },
   };
 }

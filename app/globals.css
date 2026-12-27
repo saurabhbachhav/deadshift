@@ -284,7 +284,7 @@ tr.you { background: #ffffff0d; font-weight: 700; }
 .vitals.low .number { color: var(--red); }
 .vitals.low .bar > span { background: var(--red); }
 .minimap {
-  left: 1.25rem; bottom: 1.25rem; width: 132px; height: 132px; border-radius: 6px;
+  left: 1.25rem; bottom: 1.25rem; width: 168px; height: 150px; border-radius: 6px;
   box-shadow: 0 0 0 1px rgba(255,255,255,.2), 0 8px 24px #000a;
 }
 .outbreak-meter {
@@ -349,7 +349,31 @@ tr.you { background: #ffffff0d; font-weight: 700; }
 .place { left: 2rem; top: 1.6rem; display: flex; align-items: center; gap: .9rem; }
 .place strong { display: block; font: 400 1.5rem/1.1 var(--display); }
 .place span { color: var(--dim); font-size: .92rem; }
-.task { left: 50%; top: 1.7rem; transform: translateX(-50%); text-align: center; width: min(480px, 92vw); }
+.task { left: 50%; top: 3.4rem; transform: translateX(-50%); text-align: center; width: min(480px, 92vw); }
+.floor-badge {
+  left: 50%; top: .5rem; transform: translateX(-50%); display: flex; align-items: center; gap: .55rem; white-space: nowrap;
+  max-width: 92vw; padding: .28rem .9rem .28rem .3rem; border-radius: 999px; background: rgba(6, 8, 10, .86);
+  box-shadow: 0 0 0 2px var(--floor-accent), 0 0 18px color-mix(in srgb, var(--floor-accent) 45%, transparent);
+  text-shadow: none;
+}
+.floor-badge b {
+  padding: .12rem .65rem; border-radius: 999px; background: var(--floor-accent); color: #0b0d10;
+  font: 700 1.15rem/1.2 var(--mono); letter-spacing: .06em;
+}
+.floor-badge span { color: #f2efe6; font-weight: 600; font-size: .98rem; overflow: hidden; text-overflow: ellipsis; }
+.floor-banner {
+  left: 50%; top: 24%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: .3rem;
+  padding: .8rem 2.4rem 1rem; border-radius: 10px; background: rgba(4, 6, 8, .78); white-space: nowrap;
+  border-top: 4px solid var(--floor-accent); border-bottom: 4px solid var(--floor-accent);
+  animation: floor-banner 2.2s ease-out forwards;
+}
+.floor-banner b { font: 700 clamp(2.6rem, 6vw, 4.6rem)/1 var(--mono); color: var(--floor-accent); letter-spacing: .08em; }
+.floor-banner span { font-size: 1.25rem; font-weight: 600; color: #f2efe6; }
+@keyframes floor-banner {
+  0% { opacity: 0; transform: translateX(-50%) scale(.92); }
+  12%, 75% { opacity: 1; transform: translateX(-50%) scale(1); }
+  100% { opacity: 0; transform: translateX(-50%) scale(1); }
+}
 .mission-current {
   display: flex; align-items: center; gap: .55rem; width: 100%; margin: .35rem 0 .45rem;
   padding: .45rem .65rem; background: rgba(8,14,12,.88); border: 1px solid #3d6b52;

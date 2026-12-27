@@ -4,12 +4,32 @@
 import { FLOORS } from "./building";
 import { seededRandom } from "./daily";
 import { FLOOR5_INDEX } from "./floor5Mystery";
+import { t, type Locale } from "./i18n-hi";
 
 export interface RoomSkin {
   name: string;
   tagline: string;
   accent: string;
 }
+
+/** Fixed identity colour per storey (0 = lobby), so a floor reads the same in every match. */
+export const FLOOR_ACCENTS = ["#e8c15a", "#e5484d", "#3b9eff", "#b86bff", "#55d16b", "#ff8a3d", "#2fd9d0"] as const;
+export const STREET_ACCENT = "#7fbf86";
+
+export function floorAccent(f: number): string {
+  if (f < 0) return STREET_ACCENT;
+  return FLOOR_ACCENTS[Math.min(f, FLOOR_ACCENTS.length - 1)];
+}
+
+/** "LOBBY", "FLOOR 3" or "STREET / COURTYARD" (Hindi: "लॉबी", "मंज़िल 3", …). */
+export function floorTag(f: number, locale: Locale = "en"): string {
+  if (f < 0) return t(locale, "streetWord");
+  if (f === 0) return t(locale, "lobbyWord");
+  return `${t(locale, "floorWord")} ${f}`;
+}
+
+/** One-glyph label for wall paint and the minimap column. */
+export const floorGlyph = (f: number) => (f < 0 ? "S" : f === 0 ? "L" : String(f));
 
 const HELIX = "helix";
 
@@ -41,13 +61,13 @@ export function assignRoomThemes(dailySeed: number, roomCode: string): RoomSkin[
     [rest[i], rest[j]] = [rest[j], rest[i]];
   }
   const skins: RoomSkin[] = new Array(FLOORS);
-  skins[FLOOR5_INDEX] = { name: helix.name, tagline: helix.tagline, accent: helix.accent };
+  skins[FLOOR5_INDEX] = { name: helix.name, tagline: helix.tagline, accent: floorAccent(FLOOR5_INDEX) };
   const chosen = rest.slice(0, FLOORS - 1);
   let pi = 0;
   for (let f = 0; f < FLOORS; f++) {
     if (f === FLOOR5_INDEX) continue;
     const t = chosen[pi++ % chosen.length];
-    skins[f] = { name: t.name, tagline: t.tagline, accent: t.accent };
+    skins[f] = { name: t.name, tagline: t.tagline, accent: floorAccent(f) };
   }
   return skins;
 }

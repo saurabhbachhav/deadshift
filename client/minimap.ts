@@ -1,15 +1,18 @@
-import { MAP_H, MAP_W, STREET_F, solid } from "../shared/game";
+import { FLOORS, MAP_H, MAP_W, STREET_F, solid } from "../shared/game";
 import type { PlayerSnap, Snapshot } from "../shared/game";
+import { floorAccent, floorGlyph } from "../shared/themes";
 
-const SIZE = 132;
 const PAD = 6;
+const HEADER = 18;
+const COLUMN = 22;
 
-/** Top-down schematic — GTA-style corner minimap. */
+/** Top-down schematic — GTA-style corner minimap, with the floor header and a floor stack on the right. */
 export function drawMinimap(
   canvas: HTMLCanvasElement | null,
   snap: Snapshot,
   me: PlayerSnap,
   beacon?: { kind: "card" | "up" | "down" | "enter"; x: number; z: number },
+  where?: { tag: string; name: string; accent: string },
 ) {
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
@@ -26,9 +29,11 @@ export function drawMinimap(
   ctx.stroke();
 
   const f = me.f;
-  const scale = (Math.min(w, h) - PAD * 2) / Math.max(MAP_W, MAP_H);
-  const ox = (w - MAP_W * scale) / 2;
-  const oz = (h - MAP_H * scale) / 2;
+  const mapW = w - PAD * 2 - COLUMN;
+  const mapH = h - HEADER - PAD * 2;
+  const scale = Math.min(mapW / MAP_W, mapH / MAP_H);
+  const ox = PAD + (mapW - MAP_W * scale) / 2;
+  const oz = HEADER + PAD + (mapH - MAP_H * scale) / 2;
 
   const step = f === STREET_F ? 2 : 1;
   if (f === STREET_F) {
@@ -94,9 +99,38 @@ export function drawMinimap(
   ctx.lineTo(cx - Math.sin(me.yaw) * 8, cz - Math.cos(me.yaw) * 8);
   ctx.stroke();
 
-  ctx.fillStyle = "rgba(255,255,255,0.55)";
-  ctx.font = "9px 'Share Tech Mono', monospace";
-  ctx.fillText(f === STREET_F ? "OUTDOOR" : `F${f + 1}`, 8, 12);
+  // Header: floor tag and storey name on the floor's own colour.
+  ctx.fillStyle = where?.accent ?? floorAccent(f);
+  ctx.fillRect(3, 3, w - 6, HEADER - 3);
+  ctx.fillStyle = "#0b0d10";
+  ctx.font = "bold 10px 'Share Tech Mono', monospace";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  const head = where ? (f === STREET_F ? where.tag : `${where.tag} · ${where.name}`) : floorGlyph(f);
+  ctx.fillText(head, 7, 3 + (HEADER - 3) / 2, w - 14);
+
+  // Floor stack, top storey first; current one lit, cleared ones ticked.
+  const x0 = w - COLUMN - 2;
+  const cell = (h - HEADER - PAD * 2) / FLOORS;
+  ctx.textAlign = "center";
+  ctx.font = "bold 9px 'Share Tech Mono', monospace";
+  for (let i = 0; i < FLOORS; i++) {
+    const floor = FLOORS - 1 - i;
+    const y = HEADER + PAD + i * cell;
+    const on = floor === f;
+    ctx.globalAlpha = on ? 1 : 0.38;
+    ctx.fillStyle = floorAccent(floor);
+    ctx.fillRect(x0, y + 1, COLUMN - 4, cell - 2);
+    ctx.globalAlpha = 1;
+    if (on) {
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x0 - 0.5, y + 0.5, COLUMN - 3, cell - 1);
+    }
+    ctx.fillStyle = on ? "#0b0d10" : "#f2efe6";
+    ctx.fillText(snap.cards?.includes(floor) ? `${floorGlyph(floor)}✓` : floorGlyph(floor), x0 + (COLUMN - 4) / 2, y + cell / 2);
+  }
+  ctx.textAlign = "left";
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {

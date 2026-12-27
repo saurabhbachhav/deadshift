@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { CSSProperties, FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { speakUiHint } from "./clickVoice";
 import {
   BLEED_SECONDS, CARDS, COMPANIES, FLOORS, MATCH_SECONDS, MAX_HP, MAX_PLAYERS, PlayerSnap, Result, Snapshot, STREET_F, STATIONS, WEAPONS,
@@ -20,7 +20,7 @@ import {
 import { MONDAY_MORNING, TWISTS } from "../shared/daily";
 import { ROLES } from "../shared/roles";
 import { lobbyBriefing, ThrillerState, canRestorePower, hudWhisper, resultsCopy } from "../shared/thriller";
-import type { RoomSkin } from "../shared/themes";
+import { floorAccent, floorTag, type RoomSkin } from "../shared/themes";
 import { ZOMBIE_NAMES } from "../shared/zombieLines";
 import { BGM_LABELS, TIME_LABELS, type BgmTrack, type Locale, type Mood, type TimeOfDay } from "../shared/settings";
 import { LOCALE_LABELS, t, type StringKey } from "../shared/i18n-hi";
@@ -56,9 +56,14 @@ const zone = (snap: Snapshot, f: number): RoomSkin => {
   if (f === STREET_F) return COURTYARD;
   const skin = snap.rooms?.[f];
   const co = COMPANIES[f];
-  if (skin) return skin;
-  if (co) return { name: co.name, tagline: co.line, accent: co.accent };
+  if (skin) return { ...skin, accent: floorAccent(f) };
+  if (co) return { name: co.name, tagline: co.line, accent: floorAccent(f) };
   return COURTYARD;
+};
+/** "Stairs ↑ FLOOR 4 (Company)" / "Seedhi ↓ लॉबी (Company)". */
+const stairsPrompt = (snap: Snapshot, from: number, to: number) => {
+  const loc = snap.locale === "hi" ? "hi" : "en";
+  return `${t(loc, "stairsWord")} ${to > from ? "↑" : "↓"} ${floorTag(to, loc)} (${zone(snap, to).name})`;
 };
 const nextTokenFloor = (snap: Snapshot) => {
   for (let f = 1; f < FLOORS; f++) if (!snap.cards.includes(f)) return f;
@@ -418,8 +423,8 @@ function prompt(snap: Snapshot, me: PlayerSnap, use: NonNullable<Hud["use"]>): {
   }
   const missing = CARDS - snap.cards.length;
   switch (use.station) {
-    case "up": return { key: true, text: `Stairs — ${zone(snap, me.f + 1).name}` };
-    case "down": return { key: true, text: `Stairs — ${zone(snap, me.f - 1).name}` };
+    case "up": return { key: true, text: stairsPrompt(snap, me.f, me.f + 1) };
+    case "down": return { key: true, text: stairsPrompt(snap, me.f, me.f - 1) };
     case "lift":
       if (!snap.power) return { key: false, text: "The lift has no power" };
       return me.f === 0 ? { key: false, text: "You're already at the lobby" } : { key: true, text: "Ride the lift to the lobby" };
@@ -555,6 +560,18 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine, personalBg
     return () => window.removeEventListener("keydown", onKey);
   }, [cctvOpen]);
   const loc = snap.locale === "hi" ? "hi" : "en";
+  const [floorFlash, setFloorFlash] = useState<{ f: number; at: number } | null>(null);
+  const lastFloor = useRef(me.f);
+  useEffect(() => {
+    if (lastFloor.current === me.f) return;
+    lastFloor.current = me.f;
+    play("elevator", 0.35);
+    const at = performance.now();
+    setFloorFlash({ f: me.f, at });
+    const done = window.setTimeout(() => setFloorFlash((cur) => (cur?.at === at ? null : cur)), 2200);
+    return () => window.clearTimeout(done);
+  }, [me.f]);
+  const here = zone(snap, me.f);
   const mission = missionStepState(snap, { visitedCourtyard });
   const activeStep = MISSION_STEPS[mission.current - 1];
   const pulseTip = tip?.key ? tip.text : objective(snap, visitedCourtyard, loc);
@@ -575,15 +592,19 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine, personalBg
       : beaconKind === "down"
         ? "SEEDHI ↓ STAIRS DOWN"
         : "SEEDHI ↑ STAIRS UP";
+  const where = useMemo(
+    () => ({ tag: floorTag(me.f, loc), name: here.name, accent: here.accent }),
+    [me.f, loc, here.name, here.accent],
+  );
   useEffect(() => {
     let raf = 0;
     const tick = () => {
-      drawMinimap(minimapRef.current, snap, me, beacon);
+      drawMinimap(minimapRef.current, snap, me, beacon, where);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [snap, me, beacon]);
+  }, [snap, me, beacon, where]);
   const cover = me.status === "up" ? Math.min(1, me.hp / MAX_HP) : 0;
   const outbreak = hud.outbreakLevel ?? 0;
   const fun = snap.mood === "fun";
@@ -674,8 +695,24 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine, personalBg
         </div>
       )}
 
+      <div className="floor-badge" style={{ "--floor-accent": here.accent } as CSSProperties} aria-live="polite">
+        <b>{floorTag(me.f, loc)}</b>
+        {me.f !== STREET_F && <span>{here.name}</span>}
+      </div>
+      {floorFlash && (
+        <div
+          className="floor-banner"
+          key={floorFlash.at}
+          style={{ "--floor-accent": zone(snap, floorFlash.f).accent } as CSSProperties}
+          role="status"
+        >
+          <b>{floorTag(floorFlash.f, loc)}</b>
+          <span>{zone(snap, floorFlash.f).name}</span>
+        </div>
+      )}
+
       <div className="place">
-        <div className="floor-led" style={{ borderColor: zone(snap, me.f).accent }} aria-hidden="true">◎</div>
+        <div className="floor-led" style={{ borderColor: here.accent }} aria-hidden="true">◎</div>
         <div>
           <strong>{zone(snap, me.f).name}</strong>
           <span className="zone-tag">{zone(snap, me.f).tagline}</span>
@@ -789,7 +826,7 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine, personalBg
         <p className="hint">{t(loc, "controlsHint")}</p>
       )}
 
-      <canvas ref={minimapRef} className="minimap" width={132} height={132} aria-label={t(loc, "minimap")} />
+      <canvas ref={minimapRef} className="minimap" width={168} height={150} aria-label={t(loc, "minimap")} />
 
       {beaconKind && me.status === "up" && (
         <div className={`beacon beacon--${beaconKind === "card" ? "card" : "path"}`} aria-live="off">
