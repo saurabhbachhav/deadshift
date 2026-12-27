@@ -162,6 +162,7 @@ kbd {
 .role-tag { margin-left: .45rem; padding: .1rem .4rem; font-size: .75rem; border: 1px solid; border-radius: 4px; }
 .my-role { position: fixed; top: 1rem; left: 50%; transform: translateX(-50%); font-weight: 700; z-index: 5; text-shadow: 0 0 8px #000; }
 .story-line { position: fixed; bottom: 8.5rem; left: 50%; transform: translateX(-50%); max-width: 36rem; text-align: center; padding: .45rem .8rem; background: rgba(0,0,0,.55); border-radius: 6px; z-index: 4; font-size: .92rem; }
+.hud-interactive { pointer-events: auto; }
 .cctv-feed {
   top: 5.5rem; right: 1rem; max-width: 18rem; padding: .5rem .65rem .65rem;
   background: linear-gradient(165deg, rgba(6,14,10,.92), rgba(2,5,4,.96));
@@ -195,10 +196,32 @@ kbd {
   position: relative; z-index: 1; display: block; opacity: .8; font-size: .68rem; margin: .15rem 0 .2rem;
   letter-spacing: .04em; font-family: var(--mono);
 }
+.cctv-feed--collapsed {
+  max-width: none;
+  padding: .28rem .5rem;
+}
+.cctv-chip {
+  display: inline-flex; align-items: center; gap: .4rem;
+  margin: 0; padding: 0; border: 0; background: none; color: inherit;
+  font: 700 .68rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase;
+  cursor: pointer;
+}
+.cctv-chip .rec { font-size: .62rem; }
+.cctv-feed-head {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: .35rem;
+  position: relative; z-index: 1;
+}
+.cctv-close {
+  flex: 0 0 auto; font: inherit; font-size: .72rem; padding: .1rem .35rem;
+  border: 1px solid rgba(107,255,138,.35); border-radius: 2px; background: rgba(0,0,0,.35);
+  color: var(--cctv-glow); cursor: pointer;
+}
 .cctv-play-hint {
   margin-top: 0.35rem;
   font-size: 0.68rem;
   opacity: 0.92;
+  position: relative;
+  z-index: 1;
 }
 .mission-step-click {
   cursor: pointer;
@@ -314,6 +337,7 @@ tr.you { background: #ffffff0d; font-weight: 700; }
   display: flex; align-items: center; gap: .55rem; width: 100%; margin: .35rem 0 .45rem;
   padding: .45rem .65rem; background: rgba(8,14,12,.88); border: 1px solid #3d6b52;
   border-radius: 8px; cursor: pointer; color: inherit; font: inherit; text-align: left;
+  pointer-events: auto;
 }
 .mission-current .step-badge { font-size: 1.5rem; }
 .mission-current .step-label { display: grid; gap: .05rem; flex: 1; }
@@ -330,6 +354,33 @@ tr.you { background: #ffffff0d; font-weight: 700; }
   position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
   background: rgba(2,5,4,.82); padding: 1.5rem;
 }
+.mission-overlay--toast {
+  inset: auto;
+  top: 4.75rem;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translateX(-50%);
+  width: min(30rem, 94vw);
+  padding: 0;
+  background: transparent;
+  pointer-events: none;
+  z-index: 12;
+}
+.mission-overlay--toast .mission-overlay-panel {
+  pointer-events: auto;
+  box-shadow: 0 16px 48px rgba(0,0,0,.65);
+}
+.mission-overlay-head {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem;
+  margin-bottom: .35rem;
+}
+.mission-overlay-close {
+  flex: 0 0 auto; font: inherit; font-size: 1.1rem; line-height: 1;
+  padding: .15rem .45rem; border: 1px solid #55625c; border-radius: 4px;
+  background: rgba(0,0,0,.35); color: var(--dim); cursor: pointer;
+}
+.mission-overlay-close:hover { color: var(--text); border-color: #8aa89a; }
 .mission-overlay-panel {
   max-width: 28rem; width: 100%; padding: 1.5rem 1.35rem; background: var(--panel);
   border: 1px solid #3d6b52; border-top: 4px solid var(--red); text-align: left;
@@ -349,7 +400,7 @@ tr.you { background: #ffffff0d; font-weight: 700; }
 .task ol.checklist-hud li {
   display: inline-flex; align-items: center; gap: .25rem; padding: .15rem .45rem .15rem .35rem;
   font: 600 .75rem/1.35 var(--mono); border: 1px solid #55625c; color: var(--dim); background: #0009;
-  border-radius: 4px; min-width: 0;
+  border-radius: 4px; min-width: 0; pointer-events: auto;
 }
 .task ol.checklist-hud li.pending .token-check { color: #66716c; }
 .task ol.checklist-hud li.got {

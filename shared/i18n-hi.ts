@@ -44,6 +44,9 @@ const S = {
   signalLost: { hi: "Signal khatam", en: "Signal lost" },
   playAgain: { hi: "Phir se khelo", en: "Play again" },
   playHint: { hi: "Hint suno (English)", en: "Play hint" },
+  cctvHint: { hi: "Hint", en: "Hint" },
+  close: { hi: "Band karo", en: "Close" },
+  missionBrief: { hi: "Mission tip", en: "Mission tip" },
   cctvSubtitles: {
     hi: "CCTV sirf subtitles — awaaz ke liye Play hint dabao.",
     en: "CCTV subtitles only — tap Play hint for a short voice line.",

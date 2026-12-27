@@ -390,13 +390,39 @@ export function MatchStartOverlay({ snap, dismissed, onDismiss }: {
 }) {
   const elapsed = matchElapsedFromSnap(snap);
   const loc = snap.locale === "hi" ? "hi" : "en";
-  if (!matchOverlayVisible(elapsed, dismissed)) return null;
+  const visible = matchOverlayVisible(elapsed, dismissed);
+  useEffect(() => {
+    if (!visible) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onDismiss();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    const auto = window.setTimeout(onDismiss, 10_000);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.clearTimeout(auto);
+    };
+  }, [visible, onDismiss]);
+  if (!visible) return null;
   const bullets = loc === "hi" ? MATCH_START_OVERLAY.bulletsHi : MATCH_START_OVERLAY.bulletsEn;
   return (
-    <div className="mission-overlay" role="dialog" aria-labelledby="mission-overlay-title">
+    <div
+      className="mission-overlay mission-overlay--toast"
+      role="dialog"
+      aria-modal="false"
+      aria-labelledby="mission-overlay-title"
+    >
       <div className="mission-overlay-panel">
-        <h2 id="mission-overlay-title">{loc === "hi" ? MATCH_START_OVERLAY.titleHi : MATCH_START_OVERLAY.titleEn}</h2>
-        {loc === "hi" && <p className="mission-overlay-en">{MATCH_START_OVERLAY.titleEn}</p>}
+        <div className="mission-overlay-head">
+          <h2 id="mission-overlay-title">{t(loc, "missionBrief")}</h2>
+          <button type="button" className="mission-overlay-close" aria-label={t(loc, "close")} onClick={onDismiss}>
+            ×
+          </button>
+        </div>
+        <p className="mission-overlay-en">{loc === "hi" ? MATCH_START_OVERLAY.titleHi : MATCH_START_OVERLAY.titleEn}</p>
         <ul className="mission-overlay-list">
           {bullets.map((b) => (
             <li key={b}>{b}</li>
@@ -421,9 +447,25 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
   const tip = hud.use && me.status === "up" ? prompt(snap, me, hud.use) : null;
   const [visitedCourtyard, setVisitedCourtyard] = useState(false);
   const [checklistOpen, setChecklistOpen] = useState(false);
+  const [cctvOpen, setCctvOpen] = useState(false);
+  const guideKey = guideLine ? `${guideLine.speaker ?? ""}:${guideLine.text}` : "";
   useEffect(() => {
     if (me.f === STREET_F) setVisitedCourtyard(true);
   }, [me.f]);
+  useEffect(() => {
+    setCctvOpen(false);
+  }, [guideKey]);
+  useEffect(() => {
+    if (!cctvOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setCctvOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [cctvOpen]);
   const loc = snap.locale === "hi" ? "hi" : "en";
   const mission = missionStepState(snap, { visitedCourtyard });
   const activeStep = MISSION_STEPS[mission.current - 1];
@@ -448,22 +490,50 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
     <div className={`hud gta-hud${snap.timeOfDay === "night" ? " night" : " day"}`}>
       {snap.timeOfDay === "night" && <div className="haunt-vignette" aria-hidden="true" />}
       {guideLine && (
-        <div className="cctv-feed" role="status" aria-live="polite">
-          <div className="cctv-chrome" aria-hidden="true">
-            <span className="rec">● REC</span>
-            <span className="cam-id">CAM 12</span>
-          </div>
-          <small className="cctv-speaker">
-            {guideLine.speaker ?? (loc === "hi" ? "अज्ञात — कैमरा १२" : "UNKNOWN — CAM 12")}
-          </small>
-          <p className="cctv-text">{guideLine.text}</p>
-          <button
-            type="button"
-            className="btn small cctv-play-hint"
-            onClick={() => { uiTap(); speakUiHint(guideLine.text); }}
-          >
-            {t(loc, "playHint")}
-          </button>
+        <div
+          className={`cctv-feed hud-interactive${cctvOpen ? "" : " cctv-feed--collapsed"}`}
+          role={cctvOpen ? "status" : "group"}
+          aria-live={cctvOpen ? "polite" : "off"}
+        >
+          {!cctvOpen ? (
+            <button
+              type="button"
+              className="cctv-chip"
+              aria-expanded="false"
+              onClick={() => { uiTap(); setCctvOpen(true); }}
+            >
+              <span className="rec" aria-hidden="true">● REC</span>
+              <span>{t(loc, "cctvHint")}</span>
+            </button>
+          ) : (
+            <>
+              <div className="cctv-feed-head">
+                <div className="cctv-chrome" aria-hidden="true">
+                  <span className="rec">● REC</span>
+                  <span className="cam-id">CAM 12</span>
+                </div>
+                <button
+                  type="button"
+                  className="cctv-close"
+                  aria-label={t(loc, "close")}
+                  onClick={() => { uiTap(); setCctvOpen(false); }}
+                >
+                  ×
+                </button>
+              </div>
+              <small className="cctv-speaker">
+                {guideLine.speaker ?? (loc === "hi" ? "अज्ञात — कैमरा १२" : "UNKNOWN — CAM 12")}
+              </small>
+              <p className="cctv-text">{guideLine.text}</p>
+              <button
+                type="button"
+                className="btn small cctv-play-hint"
+                onClick={() => { uiTap(); speakUiHint(guideLine.text); }}
+              >
+                {t(loc, "playHint")}
+              </button>
+            </>
+          )}
         </div>
       )}
       {low && <div className="low-health" />}

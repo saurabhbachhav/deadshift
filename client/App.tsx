@@ -153,6 +153,10 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
     if (phase === "lobby" || phase === "over") stopUiSpeech();
   }, [phase]);
 
+  useEffect(() => {
+    if (snap?.phase === "play" && hud?.locked) setMissionOverlayDismissed(true);
+  }, [snap?.phase, hud?.locked]);
+
   const home = () => {
     reset();
     history.replaceState(null, "", location.pathname);

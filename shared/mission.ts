@@ -270,7 +270,7 @@ export function resultsMissionHi(result: Result | null, escaped: boolean): strin
 }
 
 export function matchOverlayVisible(elapsedSeconds: number, dismissed: boolean): boolean {
-  return !dismissed && elapsedSeconds < 30;
+  return !dismissed && elapsedSeconds < 18;
 }
 
 export function matchElapsedFromSnap(snap: Snapshot): number {
