@@ -1,0 +1,23 @@
+Deadshift — media licenses
+==========================
+
+3D models (public/models/)
+--------------------------
+- player.glb — CesiumMan from Khronos Group glTF Sample Models
+  https://github.com/KhronosGroup/glTF-Sample-Models/tree/master/2.0/CesiumMan
+- zombie.glb — RiggedFigure from Khronos Group glTF Sample Models
+  https://github.com/KhronosGroup/glTF-Sample-Models/tree/master/2.0/RiggedFigure
+
+Khronos sample assets are provided for glTF ecosystem testing; check the
+repository LICENSE and per-model README for your redistribution needs.
+Replace with Quaternius/Kenney CC0 GLBs per public/models/README.md if you
+need strict CC0-only shipping.
+
+Audio (public/audio/)
+-----------------------
+No sample files are bundled. All in-game SFX are synthesized in code unless
+you add CC0 files documented here.
+
+Music (public/music/)
+---------------------
+See public/music/README.md for lobby BGM drop-in instructions.

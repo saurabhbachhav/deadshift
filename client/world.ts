@@ -52,12 +52,12 @@ class Builder {
 
 /** Repeated shapes grouped by geometry and material, each group drawn once. */
 class Kit {
-  private groups = new Map<string, { geo: THREE.BufferGeometry; mat: THREE.Material; solid: boolean; at: THREE.Matrix4[] }>();
+  private groups = new Map<string, { geo: THREE.BufferGeometry; mat: THREE.Material; solid: boolean; shadow: boolean; at: THREE.Matrix4[] }>();
 
-  add(geo: THREE.BufferGeometry, mat: THREE.Material, size: number[], pos: number[], solid = false, turn = 0) {
-    const key = `${geo.uuid}${mat.uuid}${solid}`;
+  add(geo: THREE.BufferGeometry, mat: THREE.Material, size: number[], pos: number[], solid = false, turn = 0, shadow = false) {
+    const key = `${geo.uuid}${mat.uuid}${solid}${shadow}`;
     let g = this.groups.get(key);
-    if (!g) this.groups.set(key, (g = { geo, mat, solid, at: [] }));
+    if (!g) this.groups.set(key, (g = { geo, mat, solid, shadow, at: [] }));
     g.at.push(new THREE.Matrix4().compose(
       new THREE.Vector3(pos[0], pos[1], pos[2]),
       new THREE.Quaternion().setFromEuler(new THREE.Euler(0, turn, 0)),
@@ -66,11 +66,11 @@ class Kit {
   }
 
   finish(parent: THREE.Object3D, solids: THREE.Object3D[]) {
-    for (const { geo, mat, solid, at } of this.groups.values()) {
+    for (const { geo, mat, solid, shadow, at } of this.groups.values()) {
       const mesh = new THREE.InstancedMesh(geo, mat, at.length);
       at.forEach((m, i) => mesh.setMatrixAt(i, m));
-      mesh.castShadow = !mat.transparent && !(mat instanceof THREE.MeshBasicMaterial);
-      mesh.receiveShadow = mesh.castShadow;
+      mesh.castShadow = shadow && !mat.transparent && !(mat instanceof THREE.MeshBasicMaterial);
+      mesh.receiveShadow = solid || mesh.castShadow;
       parent.add(mesh);
       if (solid) solids.push(mesh);
     }
@@ -168,13 +168,16 @@ function buildOutside() {
 }
 
 function buildSky() {
+  const uniforms = { uDayMix: { value: 0 } };
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(400, 24, 16),
     new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
+      uniforms,
       vertexShader: "varying vec3 dir; void main(){ dir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
       fragmentShader: `
+        uniform float uDayMix;
         varying vec3 dir;
         float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -182,14 +185,24 @@ function buildSky() {
         void main(){
           vec3 d = normalize(dir);
           float h = max(d.y, 0.0);
-          vec3 moon = normalize(vec3(-0.6, 0.42, 0.55));
-          float near = max(dot(d, moon), 0.0);
-          vec3 c = mix(vec3(0.075, 0.045, 0.03), vec3(0.008, 0.012, 0.025), smoothstep(0.0, 0.45, h));
+          vec3 sunDir = normalize(vec3(0.35, 0.62, -0.2));
+          vec3 moonDir = normalize(vec3(-0.6, 0.42, 0.55));
+          float sunDisc = max(dot(d, sunDir), 0.0);
+          float moonDisc = max(dot(d, moonDir), 0.0);
+          vec3 dayLow = vec3(0.52, 0.68, 0.86);
+          vec3 dayHigh = vec3(0.74, 0.84, 0.95);
+          vec3 daySky = mix(dayLow, dayHigh, smoothstep(0.0, 0.55, h));
+          daySky += vec3(1.0, 0.95, 0.82) * smoothstep(0.998, 0.9992, sunDisc);
+          daySky += vec3(0.25, 0.35, 0.5) * pow(sunDisc, 48.0);
           vec2 p = d.xz / (h + 0.2) * 1.6;
           float cloud = smoothstep(0.45, 0.95, noise(p) * 0.6 + noise(p * 2.7) * 0.3 + noise(p * 6.1) * 0.15);
-          c += vec3(0.8, 0.85, 0.95) * smoothstep(0.9986, 0.999, near) * (1.0 - cloud * 0.8);
-          c += vec3(0.10, 0.12, 0.17) * pow(near, 14.0);
-          c = mix(c, vec3(0.05, 0.05, 0.065) + pow(near, 8.0) * 0.12, cloud * 0.7 * smoothstep(0.02, 0.2, h));
+          daySky = mix(daySky, vec3(0.82, 0.86, 0.9), cloud * 0.55 * smoothstep(0.08, 0.35, h));
+          vec3 nightLow = mix(vec3(0.075, 0.045, 0.03), vec3(0.008, 0.012, 0.025), smoothstep(0.0, 0.45, h));
+          vec3 nightSky = nightLow;
+          nightSky += vec3(0.8, 0.85, 0.95) * smoothstep(0.9986, 0.999, moonDisc) * (1.0 - cloud * 0.8);
+          nightSky += vec3(0.10, 0.12, 0.17) * pow(moonDisc, 14.0);
+          nightSky = mix(nightSky, vec3(0.05, 0.05, 0.065) + pow(moonDisc, 8.0) * 0.12, cloud * 0.7 * smoothstep(0.02, 0.2, h));
+          vec3 c = mix(nightSky, daySky, smoothstep(0.0, 1.0, uDayMix));
           gl_FragColor = vec4(c, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -198,7 +211,7 @@ function buildSky() {
   );
   sky.renderOrder = -30;
   sky.frustumCulled = false;
-  return sky;
+  return { mesh: sky, uniforms };
 }
 
 // ---- Inside ----
@@ -270,8 +283,8 @@ function buildFloor(f: number, s: Stock, skin: RoomSkin, nameOf: (floor: number)
       if (kind === " ") continue;
       const [cx, cz] = [toWorld(x), toWorld(z)];
       const r = (n: number) => hash(x + f * 50, z, n);
-      const add = (mat: THREE.Material, w: number, h: number, d: number, dx: number, y: number, dz: number, solid = false, turn = 0, geo: THREE.BufferGeometry = s.cube) =>
-        kit.add(geo, mat, [w, h, d], [cx + dx, y, cz + dz], solid, turn);
+      const add = (mat: THREE.Material, w: number, h: number, d: number, dx: number, y: number, dz: number, solid = false, turn = 0, geo: THREE.BufferGeometry = s.cube, shadow = false) =>
+        kit.add(geo, mat, [w, h, d], [cx + dx, y, cz + dz], solid, turn, shadow);
       if (kind !== "#") {
         const uv = (px: number, pz: number) => [px / 4, pz / 4];
         const [a, b, c, d] = [[x, z], [x, z + 1], [x + 1, z + 1], [x + 1, z]];
@@ -292,7 +305,7 @@ function buildFloor(f: number, s: Stock, skin: RoomSkin, nameOf: (floor: number)
           }
           break;
         case "#":
-          add(wall, 1, HEIGHT, 1, 0, HEIGHT / 2, 0, true);
+          add(wall, 1, HEIGHT, 1, 0, HEIGHT / 2, 0, true, 0, s.cube, true);
           break;
         case "W": {
           add(wall, 1, 0.9, 1, 0, 0.45, 0, true);
@@ -473,6 +486,21 @@ export function buildWorld(scene: THREE.Scene, skinOf: (f: number) => RoomSkin):
   const outside = buildOutside();
   const sky = buildSky();
   const stock = makeStock();
+  const sun = new THREE.DirectionalLight(0xfff2dc, 0);
+  sun.position.set(48, 92, 36);
+  sun.castShadow = false;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.near = 8;
+  sun.shadow.camera.far = 140;
+  const shadowSpan = 42;
+  sun.shadow.camera.left = -shadowSpan;
+  sun.shadow.camera.right = shadowSpan;
+  sun.shadow.camera.top = shadowSpan;
+  sun.shadow.camera.bottom = -shadowSpan;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.018;
+  sun.target.position.set(23, 0, 14);
+  scene.add(sun.target, sun);
   const levels: (Level | undefined)[] = [];
   const builtAs: string[] = [];
   let current = -1;
@@ -481,7 +509,7 @@ export function buildWorld(scene: THREE.Scene, skinOf: (f: number) => RoomSkin):
   const nameOf = (f: number) => (f >= 0 && f < FLOORS ? skinOf(f) : defaultSkin(Math.max(0, Math.min(FLOORS - 1, f))));
   let activeStrips: THREE.Mesh[] = [];
   const hemi = new THREE.HemisphereLight(0x8fa3b5, 0x2b2622, 0.14);
-  scene.add(sky, outside, hemi);
+  scene.add(sky.mesh, outside, hemi);
   let dayMode = false;
 
   // Few real lights, because each one is paid for on every pixel. They move to whatever is closest.
@@ -539,15 +567,19 @@ export function buildWorld(scene: THREE.Scene, skinOf: (f: number) => RoomSkin):
     },
     setTimeOfDay(day) {
       dayMode = day;
+      sky.uniforms.uDayMix.value = day ? 1 : 0;
       hemi.intensity = day ? 0.42 : 0.14;
       hemi.color.setHex(day ? 0xffe8c8 : 0x8fa3b5);
       hemi.groundColor.setHex(day ? 0x6a5a4a : 0x2b2622);
+      sun.intensity = day ? 1.05 : 0.06;
+      sun.color.setHex(day ? 0xfff0dc : 0xa8b8d8);
+      sun.castShadow = day;
     },
     blackout(until) {
       darkUntil = until;
     },
     update(now, eye, floor = current) {
-      sky.position.set(eye.x, 0, eye.z);
+      sky.mesh.position.set(eye.x, 0, eye.z);
       const level = levels[floor >= 0 ? floor : current];
       if (!level) return;
       const closest = (a: THREE.Vector3, b: THREE.Vector3) => a.distanceToSquared(eye) - b.distanceToSquared(eye);
