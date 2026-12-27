@@ -64,14 +64,9 @@ export function preloadCharacterModels(): Promise<void> {
       });
     loadPromise = Promise.all([
       tryLoad(MODEL_PATHS.player),
-      tryLoad(MODEL_PATHS.zombie),
-      tryLoad(MODEL_PATHS.zombieBlender),
       preloadZombieBillboardTexture().catch(() => undefined),
-    ]).then(([p, z, zb]) => {
+    ]).then(([p]) => {
       playerGltf = p;
-      zombieGltf = z;
-      zombieBlenderGltf = zb;
-      if (!zb) console.warn("[Deadshift] Blender zombie model failed to load; falling back.");
       if (!p && !loadWarned) {
         loadWarned = true;
         console.warn("[Deadshift] Player model load failed; using procedural meshes until GLB is available.");
@@ -351,8 +346,6 @@ export function applyZombieVisualState(group: THREE.Group, state: ZombieState, k
 }
 
 export function buildZombieCharacter(_mats: ZombieMats, kind: ZombieKind, id: number): ZombieActor {
-  if (zombieBlenderGltf) return buildGlbZombie(zombieBlenderGltf, kind, id, true);
-  if (zombieGltf) return buildGlbZombie(zombieGltf, kind, id, false);
   const actor = buildZombieBillboard(kind, id);
   actor.group.userData.billboard = true;
   return actor;

@@ -76,6 +76,17 @@ export class GfxPost {
     this.setNight(true);
   }
 
+  private overlay: { scene: THREE.Scene; camera: THREE.Camera; pass: RenderPass } | null = null;
+
+  /** First-person weapon: drawn after the world on a cleared depth buffer, with its own lights. */
+  setOverlay(scene: THREE.Scene, camera: THREE.Camera) {
+    const pass = new RenderPass(scene, camera);
+    pass.clear = false;
+    pass.clearDepth = true;
+    this.composer.insertPass(pass, 1);
+    this.overlay = { scene, camera, pass };
+  }
+
   setNight(night: boolean) {
     this.night = night;
     // Complements CSS `.haunt-vignette` — subtle in-shader edge darkening at night only.
@@ -114,6 +125,12 @@ export class GfxPost {
   render(now = performance.now()) {
     if (this.quality === "low") {
       this.renderer.render(this.scene, this.camera);
+      if (this.overlay) {
+        this.renderer.autoClear = false;
+        this.renderer.clearDepth();
+        this.renderer.render(this.overlay.scene, this.overlay.camera);
+        this.renderer.autoClear = true;
+      }
       return;
     }
 
@@ -136,6 +153,7 @@ export class GfxPost {
     this.fxaa.dispose();
     this.output.dispose();
     this.renderPass.dispose();
+    this.overlay?.pass.dispose();
   }
 
   private applyQuality() {
