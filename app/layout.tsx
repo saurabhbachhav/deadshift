@@ -1,6 +1,21 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { Rajdhani, Share_Tech_Mono } from "next/font/google";
 import "./globals.css";
+
+const rajdhani = Rajdhani({
+  weight: ["400", "500", "600", "700"],
+  subsets: ["latin", "devanagari"],
+  variable: "--font-rajdhani",
+  display: "swap",
+});
+
+const shareTechMono = Share_Tech_Mono({
+  weight: "400",
+  subsets: ["latin"],
+  variable: "--font-cctv",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "Deadshift",
@@ -12,7 +27,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" className={`${rajdhani.variable} ${shareTechMono.variable}`}>
       <body>{children}</body>
     </html>
   );

@@ -97,7 +97,8 @@ function inside(x: number, z: number) {
 const TALL = "#WGSVAMKZ";
 
 export const CORE = { x0: 19, z0: 12, x1: 26, z1: 16 };
-export type Station = "up" | "down" | "lift" | "exit" | "fuse";
+export const STREET_F = -1;
+export type Station = "up" | "down" | "lift" | "exit" | "fuse" | "street" | "enter";
 export type Cell = [number, number];
 
 /** The open cell nearest the wall when walking straight north or south from the middle. */
@@ -107,18 +108,65 @@ function edgeCell(x: number, step: 1 | -1): Cell {
   return [x, z];
 }
 /** Where you stand to use each thing, and which way you face when you arrive there. */
+const EXIT_CELL = edgeCell(23, 1);
 export const STATIONS: Record<Station, { cell: Cell; yaw: number }> = {
   up: { cell: [CORE.x0 - 1, 14], yaw: Math.PI / 2 },
   down: { cell: [CORE.x1 + 1, 14], yaw: -Math.PI / 2 },
   lift: { cell: [22, CORE.z1 + 1], yaw: Math.PI },
-  exit: { cell: edgeCell(23, 1), yaw: 0 },
+  exit: { cell: EXIT_CELL, yaw: 0 },
   fuse: { cell: edgeCell(23, -1), yaw: Math.PI },
+  /** Lobby — step into the courtyard (Connaught-style streets). */
+  street: { cell: [EXIT_CELL[0], EXIT_CELL[1] - 1], yaw: 0 },
+  /** Courtyard — re-enter the building lobby. */
+  enter: { cell: [EXIT_CELL[0], EXIT_CELL[1] + 1], yaw: Math.PI },
 };
 export function hasStation(f: number, s: Station) {
-  if (s === "up") return f < TOP;
+  if (s === "street" || s === "enter") return f === (s === "street" ? 0 : STREET_F);
+  if (s === "up") return f >= 0 && f < TOP;
   if (s === "down") return f > 0;
-  if (s === "lift") return true;
+  if (s === "lift") return f >= 0;
   return s === "exit" ? f === 0 : f === TOP;
+}
+
+function distToSeg(px: number, pz: number, a: Point, b: Point) {
+  const [ax, az] = a;
+  const [bx, bz] = b;
+  const dx = bx - ax;
+  const dz = bz - az;
+  const len2 = dx * dx + dz * dz;
+  if (len2 < 1e-6) return Math.hypot(px - ax, pz - az);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / len2));
+  return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
+}
+
+function inPark(px: number, pz: number) {
+  for (const park of PARKS) {
+    let insidePark = false;
+    for (let i = 0, j = park.length - 1; i < park.length; j = i++) {
+      const [xi, zi] = park[i];
+      const [xj, zj] = park[j];
+      if (zi > pz !== zj > pz && px < ((xj - xi) * (pz - zi)) / (zj - zi) + xi) insidePark = !insidePark;
+    }
+    if (insidePark) return true;
+  }
+  return false;
+}
+
+/** Walkable courtyard + real OSM roads around the building footprint. */
+export function streetWalkable(cx: number, cz: number): boolean {
+  if (cx < 0 || cz < 0 || cx >= MAP_W || cz >= MAP_H) return false;
+  if (inside(cx + 0.5, cz + 0.5)) return false;
+  const px = cx + 0.5;
+  const pz = cz + 0.5;
+  for (const r of STREETS) {
+    for (let i = 1; i < r.line.length; i++) {
+      if (distToSeg(px, pz, r.line[i - 1], r.line[i]) < r.width / 2 + 1.4) return true;
+    }
+  }
+  if (inPark(px, pz)) return true;
+  const [ex, ez] = STATIONS.enter.cell;
+  if (Math.hypot(px - toWorld(ex), pz - toWorld(ez)) < 16) return true;
+  return false;
 }
 
 class Plan {
@@ -259,10 +307,14 @@ export const PLANS: string[][][] = LAYOUTS.map((draw, f) => {
 
 export const toCell = Math.floor;
 export const toWorld = (c: number) => c + 0.5;
-const at = (f: number, cx: number, cz: number) => PLANS[f]?.[cz]?.[cx] ?? " ";
-export const solid = (f: number, cx: number, cz: number) => at(f, cx, cz) !== ".";
+const at = (f: number, cx: number, cz: number) => (f < 0 ? " " : PLANS[f]?.[cz]?.[cx] ?? " ");
+export const solid = (f: number, cx: number, cz: number) => {
+  if (f === STREET_F) return !streetWalkable(cx, cz);
+  return at(f, cx, cz) !== ".";
+};
 /** Walls and tall things stop bullets and sight; you can shoot over desks. */
 export const opaque = (f: number, cx: number, cz: number) => {
+  if (f === STREET_F) return !streetWalkable(cx, cz);
   const c = at(f, cx, cz);
   return c === " " || TALL.includes(c);
 };
@@ -316,10 +368,29 @@ export function distances(f: number, from: Cell[], out = new Int16Array(MAP_W * 
 }
 
 /** Checked places for items and zombies: reachable, beside furniture or a wall, clear of the stairs. */
+export function spotsFor(f: number): Cell[] {
+  return f === STREET_F ? STREET_SPOTS : SPOTS[f];
+}
+
+const STREET_SPOTS: Cell[] = (() => {
+  const walk = distances(STREET_F, [STATIONS.enter.cell, STATIONS.street.cell]);
+  const spots: Cell[] = [];
+  for (let z = 0; z < MAP_H; z++) {
+    for (let x = 0; x < MAP_W; x++) {
+      if (walk[z * MAP_W + x] < 4) continue;
+      if (!streetWalkable(x, z)) continue;
+      spots.push([x, z]);
+    }
+  }
+  if (spots.length < 12) throw new Error("Courtyard is too small for street play");
+  return spots;
+})();
+
 export const SPOTS: Cell[][] = PLANS.map((_, f) => {
   const walk = distances(f, [STATIONS.lift.cell]);
   for (const [name, { cell }] of Object.entries(STATIONS)) {
-    if (hasStation(f, name as Station) && walk[cell[1] * MAP_W + cell[0]] < 0) throw new Error(`Floor ${f + 1}: ${name} is cut off`);
+    if (!hasStation(f, name as Station)) continue;
+    if (walk[cell[1] * MAP_W + cell[0]] < 0) throw new Error(`Floor ${f + 1}: ${name} is cut off`);
   }
   const spots: Cell[] = [];
   for (let z = 0; z < MAP_H; z++) {

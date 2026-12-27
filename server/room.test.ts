@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  CARDS, FLOORS, MAP_W, MATCH_SECONDS, REAL_OUTLINE, SPOTS, STARTS, STATIONS, ServerMsg, Station, distances, hasStation, toWorld,
+  CARDS, FLOORS, MAP_W, MATCH_SECONDS, REAL_OUTLINE, SPOTS, STARTS, STATIONS, STREET_F, ServerMsg, Station, distances, hasStation, spotsFor, toWorld,
 } from "../shared/game";
 import { FLOOR5_INDEX } from "../shared/floor5Mystery";
 import { Room } from "./room";
@@ -35,6 +35,27 @@ function setup(names: string[]) {
   };
   return { room, run, inbox, go, press, hold, advance: (ms: number) => (clock += ms) };
 }
+
+test("street courtyard spots and enter door are connected", () => {
+  const walk = distances(STREET_F, [STATIONS.enter.cell, STATIONS.street.cell]);
+  for (const [x, z] of spotsFor(STREET_F).slice(0, 24)) {
+    assert.ok(walk[z * MAP_W + x] >= 0, `street at ${x},${z}`);
+  }
+});
+
+test("lobby street door sends players outside", () => {
+  const { room, press } = setup(["a"]);
+  room.handle("a", { t: "start" });
+  const p = room.players.get("a")!;
+  p.x = toWorld(STATIONS.street.cell[0]);
+  p.z = toWorld(STATIONS.street.cell[1]);
+  press("a");
+  assert.equal(p.f, STREET_F);
+  p.x = toWorld(STATIONS.enter.cell[0]);
+  p.z = toWorld(STATIONS.enter.cell[1]);
+  press("a");
+  assert.equal(p.f, 0);
+});
 
 test("every floor's stairs, lift, start and item spots are connected", () => {
   assert.ok(REAL_OUTLINE);
@@ -88,8 +109,11 @@ test("the whole task can be finished: cards, power, lift, exit", () => {
   go("a", "exit");
   assert.equal(room.phase, "play", "nobody standing is left behind");
   b.f = 0;
-  [b.x, b.z] = [a.x, a.z];
-  go("a", "exit");
+  b.x = toWorld(STATIONS.exit.cell[0]);
+  b.z = toWorld(STATIONS.exit.cell[1]);
+  a.x = b.x;
+  a.z = b.z;
+  for (let i = 0; i < 8 && room.result !== "escaped"; i++) press("a");
   assert.equal(room.result, "escaped");
 });
 

@@ -1,4 +1,45 @@
-import { voice } from "./bus";
+import { audio, voice } from "./bus";
+
+/** Optional CC0 samples in `public/audio/` — procedural fallback if missing. */
+const FILE_SAMPLES: Partial<Record<SfxName, string>> = {
+  card: "/audio/card.webm",
+  door: "/audio/door.webm",
+  pickup: "/audio/pickup.webm",
+};
+
+const sampleBuf = new Map<string, AudioBuffer>();
+const sampleFailed = new Set<string>();
+
+function prefetchSamples() {
+  if (typeof fetch === "undefined") return;
+  for (const path of new Set(Object.values(FILE_SAMPLES))) {
+    if (!path || sampleBuf.has(path) || sampleFailed.has(path)) continue;
+    void fetch(path)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
+      .then((ab) => audio().ctx.decodeAudioData(ab))
+      .then((buf) => sampleBuf.set(path, buf))
+      .catch(() => sampleFailed.add(path));
+  }
+}
+if (typeof window !== "undefined") prefetchSamples();
+
+function playFileSample(name: SfxName, volume: number): boolean {
+  const path = FILE_SAMPLES[name];
+  if (!path) return false;
+  const buf = sampleBuf.get(path);
+  if (!buf) {
+    prefetchSamples();
+    return false;
+  }
+  const { ctx, out } = audio();
+  const g = ctx.createGain();
+  g.gain.value = volume;
+  const s = ctx.createBufferSource();
+  s.buffer = buf;
+  s.connect(g).connect(out);
+  s.start();
+  return true;
+}
 
 function env(out: GainNode, ctx: AudioContext, vol: number, sec: number) {
   const g = ctx.createGain();
@@ -121,9 +162,11 @@ function playNamed(name: SfxName, volume: number): boolean {
         osc(ctx, "triangle", 800, 400, 0.04, v * 0.04, out);
       });
     case "pickup":
-      return voice(0.22, (ctx, _, out) => {
-        osc(ctx, "sine", 520, 1100, 0.14, v * 0.14, out);
-        osc(ctx, "triangle", 1040, 1560, 0.12, v * 0.06, out);
+      if (playFileSample("pickup", v)) return true;
+      return voice(0.28, (ctx, n, out) => {
+        osc(ctx, "sine", 480, 1180, 0.12, v * 0.14, out);
+        osc(ctx, "triangle", 960, 1520, 0.1, v * 0.07, out);
+        noise(ctx, n, 1800, 0.04, v * 0.05, out);
       });
     case "ammo":
       return voice(0.2, (ctx, n, out) => {
@@ -137,9 +180,11 @@ function playNamed(name: SfxName, volume: number): boolean {
         osc(ctx, "triangle", 330, 440, 0.3, v * 0.06, out);
       });
     case "card":
-      return voice(0.55, (ctx, _, out) => {
-        osc(ctx, "square", 660, 1320, 0.08, v * 0.12, out, 4000);
-        osc(ctx, "sine", 880, 1760, 0.35, v * 0.18, out);
+      if (playFileSample("card", v)) return true;
+      return voice(0.6, (ctx, n, out) => {
+        osc(ctx, "square", 720, 1440, 0.06, v * 0.1, out, 5000);
+        osc(ctx, "sine", 988, 1976, 0.32, v * 0.16, out);
+        noise(ctx, n, 4200, 0.03, v * 0.04, out);
       });
     case "gunPickup":
       return voice(0.3, (ctx, n, out) => {
@@ -154,9 +199,12 @@ function playNamed(name: SfxName, volume: number): boolean {
         osc(ctx, "sine", 60, 120, 2.6, v * 0.35, out, 300);
       });
     case "door":
-      return voice(0.65, (ctx, n, out) => {
-        noise(ctx, n, 380, 0.45, v * 0.35, out, 5);
-        osc(ctx, "sawtooth", 240, 95, 0.55, v * 0.06, out, 1000);
+      if (playFileSample("door", v)) return true;
+      return voice(0.72, (ctx, n, out) => {
+        noise(ctx, n, 320, 0.5, v * 0.32, out, 6);
+        noise(ctx, n, 900, 0.12, v * 0.08, out, 4);
+        osc(ctx, "sawtooth", 260, 88, 0.5, v * 0.07, out, 900);
+        osc(ctx, "sine", 48, 32, 0.35, v * 0.12, out, 220);
       });
     case "elevator":
       return voice(0.9, (ctx, n, out) => {

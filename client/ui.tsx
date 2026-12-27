@@ -3,7 +3,7 @@
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { hindiVoiceStatus } from "./guideVoice";
 import {
-  BLEED_SECONDS, CARDS, COMPANIES, FLOORS, MATCH_SECONDS, MAX_HP, MAX_PLAYERS, PlayerSnap, Result, Snapshot, WEAPONS,
+  BLEED_SECONDS, CARDS, COMPANIES, FLOORS, MATCH_SECONDS, MAX_HP, MAX_PLAYERS, PlayerSnap, Result, Snapshot, STREET_F, WEAPONS,
   ZombieKind, squadAtExit,
 } from "../shared/game";
 import { MONDAY_MORNING, TWISTS } from "../shared/daily";
@@ -14,6 +14,11 @@ import { ZOMBIE_NAMES } from "../shared/zombieLines";
 import { BGM_LABELS, TIME_LABELS, type BgmTrack, type TimeOfDay } from "../shared/settings";
 import type { Kill } from "./App";
 import { Hud, PLAYER_COLORS } from "./engine";
+import { play } from "./sound";
+
+/** Quiet UI ticks — uses existing synthesized SFX, no new assets. */
+const uiTap = () => { play("creak", 0.1); };
+const uiConfirm = () => { play("pickup", 0.16); };
 
 const VICTIMS: Record<ZombieKind, string> = {
   intern: `a ${ZOMBIE_NAMES.intern}`,
@@ -29,8 +34,23 @@ const thrillerOf = (snap: Snapshot): ThrillerState => ({
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const colorOf = (snap: Snapshot, id: string) =>
   PLAYER_COLORS[snap.players.findIndex((p) => p.id === id) % PLAYER_COLORS.length];
-const zone = (snap: Snapshot, f: number): RoomSkin =>
-  snap.rooms[f] ?? { name: COMPANIES[f].name, tagline: COMPANIES[f].line, accent: COMPANIES[f].accent };
+const COURTYARD: RoomSkin = {
+  name: "Connaught Courtyard",
+  tagline: "OSM streets — loot & re-enter lobby",
+  accent: "#5c8a62",
+};
+const zone = (snap: Snapshot, f: number): RoomSkin => {
+  if (f === STREET_F) return COURTYARD;
+  const skin = snap.rooms[f];
+  const co = COMPANIES[f];
+  if (skin) return skin;
+  if (co) return { name: co.name, tagline: co.line, accent: co.accent };
+  return COURTYARD;
+};
+const nextTokenFloor = (snap: Snapshot) => {
+  for (let f = 1; f < FLOORS; f++) if (!snap.cards.includes(f)) return f;
+  return -1;
+};
 
 function Bar({ value, className = "" }: { value: number; className?: string }) {
   return (
@@ -56,6 +76,7 @@ export function Home({ invite, error, busy, onJoin }: {
       nameInput.current?.focus();
       return;
     }
+    uiConfirm();
     onJoin(name.trim(), room);
   };
   const submit = (e: FormEvent) => {
@@ -70,7 +91,7 @@ export function Home({ invite, error, busy, onJoin }: {
         <div className="floor-led" aria-hidden="true">☠</div>
         <h1>Deadshift</h1>
         <p className="tagline">Co-op office horror — 10 minutes to escape.</p>
-        <p>Random horror-themed rooms, no easy mode. Grab every access token, restore power, and get out together.</p>
+        <p>Random horror rooms — tuned tough but fair. Tokens, power, stairs or lift, optional courtyard loot. Escape together in ten minutes.</p>
       </section>
       <form className="memo" onSubmit={submit}>
         <h2>Visitor sign-in</h2>
@@ -85,11 +106,11 @@ export function Home({ invite, error, busy, onJoin }: {
           <input className="code-input" value={code} maxLength={4} autoComplete="off" spellCheck={false}
             onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))} />
         </label>
-        <button type="button" className="btn" disabled={busy || code.length !== 4} onClick={() => go(code)}>
+        <button type="button" className="btn cta" disabled={busy || code.length !== 4} onClick={() => go(code)}>
           Join this room
         </button>
         <div className="or">no code?</div>
-        <button type="button" className="btn dark" disabled={busy} onClick={() => go(null)}>
+        <button type="button" className="btn dark" disabled={busy} onClick={() => { uiTap(); go(null); }}>
           Create a new room
         </button>
         {busy && <p className="note" role="status">Calling the lift…</p>}
@@ -104,6 +125,7 @@ export function Home({ invite, error, busy, onJoin }: {
 
 const CONTROLS: [string, string][] = [
   ["W A S D", "Move"], ["Shift", "Run"], ["Mouse", "Look and shoot"],
+  ["V", "Third-person view (FPS when aiming)"],
   ["E", "Pick up, open, revive"], ["R", "Reload"], ["Esc", "Free the mouse"],
 ];
 
@@ -123,6 +145,7 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
   const field = useRef<HTMLInputElement>(null);
   const copy = async () => {
     field.current?.select();
+    uiTap();
     try {
       await navigator.clipboard.writeText(link);
       setCopied(true);
@@ -133,70 +156,116 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
   };
   const host = snap.players.find((p) => p.id === snap.host);
   const isHost = me.id === snap.host;
-  const pickTime = (timeOfDay: TimeOfDay) => isHost && onOpts({ timeOfDay });
-  const pickBgm = (bgmTrack: BgmTrack) => isHost && onOpts({ bgmTrack });
+  const pickTime = (timeOfDay: TimeOfDay) => {
+    if (!isHost) return;
+    uiTap();
+    onOpts({ timeOfDay });
+  };
+  const pickBgm = (bgmTrack: BgmTrack) => {
+    if (!isHost) return;
+    uiTap();
+    onOpts({ bgmTrack });
+  };
+  const startMatch = () => {
+    uiConfirm();
+    onStart();
+  };
+  const twist = twistOf(snap);
   return (
     <main className="screen">
       <div className="panel lobby">
-        <p className="brand-mark">Deadshift</p>
-        <section>
-          <h2>Room code</h2>
-          <p className="big-code">{code}</p>
-          <div className="share">
-            <input ref={field} readOnly value={link} aria-label="Invite link" onFocus={(e) => e.target.select()} />
-            <button className="btn small" onClick={copy}>{copied ? "Copied" : "Copy link"}</button>
-          </div>
-          <h2>Squad {snap.players.length}/{MAX_PLAYERS}</h2>
-          <ul className="roster">
-            {snap.players.map((p) => (
-              <li key={p.id}>
-                <i style={{ background: colorOf(snap, p.id) }} />
-                {p.name}
-                {p.role && <span className="role-tag" style={{ borderColor: ROLES[p.role].color }}>{ROLES[p.role].icon} {ROLES[p.role].name}</span>}
-                <small>{[p.id === me.id && "you", p.id === snap.host && "host"].filter(Boolean).join(", ")}</small>
-              </li>
-            ))}
-          </ul>
-        </section>
-        <section>
-          <h2>Today&apos;s twist</h2>
-          <p className="daily-twist"><strong>{twistOf(snap).title}</strong> — {twistOf(snap).description}</p>
-          <h2>The job</h2>
-          <ul className="job">
-            {lobbyBriefing(snap.rooms).map((line) => <li key={line}>{line}</li>)}
-          </ul>
-          <h2>Roles</h2>
-          <ul className="roles-legend">
-            {Object.values(ROLES).map((r) => <li key={r.id}><span style={{ color: r.color }}>{r.icon}</span> {r.name} — {r.description}</li>)}
-          </ul>
-          <h2>Atmosphere</h2>
-          <div className="toggle-row">
-            <span>Time</span>
-            {(["night", "day"] as TimeOfDay[]).map((t) => (
-              <button key={t} type="button" className={`chip${snap.timeOfDay === t ? " on" : ""}`} disabled={!isHost}
-                onClick={() => pickTime(t)}>{t === "night" ? "Night" : "Day"}</button>
-            ))}
-          </div>
-          <p className="note subtle">{TIME_LABELS[snap.timeOfDay]}</p>
-          <div className="toggle-row">
-            <span>Music</span>
-            {(["a", "b", "rotate"] as BgmTrack[]).map((t) => (
-              <button key={t} type="button" className={`chip${snap.bgmTrack === t ? " on" : ""}`} disabled={!isHost}
-                onClick={() => pickBgm(t)}>{t === "a" ? "Track A" : t === "b" ? "Track B" : "Auto"}</button>
-            ))}
-          </div>
-          <p className="note subtle">{BGM_LABELS[snap.bgmTrack]}</p>
-          <p className="note subtle">{guideVoiceHint}</p>
-          <h2>Controls</h2>
-          <dl className="controls">
-            {CONTROLS.map(([key, what]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{what}</dd></div>)}
-          </dl>
-          <p className="note">Difficulty is always brutal. Guns, ammo and medkits are on the ground in each zone. Headphones recommended.</p>
+        <header className="lobby-header">
+          <p className="brand-mark">Deadshift</p>
+          <p className="lobby-tagline">Ten minutes. Every floor. Get out together.</p>
+        </header>
+        <div className="lobby-grid">
+          <article className="lobby-card lobby-card--code">
+            <h2>Room code</h2>
+            <p className="big-code">{code}</p>
+            <div className="share">
+              <input ref={field} readOnly value={link} aria-label="Invite link" onFocus={(e) => e.target.select()} />
+              <button type="button" className="btn small" onClick={copy}>{copied ? "Copied ✓" : "Copy link"}</button>
+            </div>
+          </article>
+          <article className="lobby-card lobby-card--squad">
+            <h2>Squad <span className="count">{snap.players.length}/{MAX_PLAYERS}</span></h2>
+            <ul className="roster">
+              {snap.players.map((p) => (
+                <li key={p.id}>
+                  <i style={{ background: colorOf(snap, p.id) }} />
+                  <span className="roster-name">{p.name}</span>
+                  {p.role && <span className="role-tag" style={{ borderColor: ROLES[p.role].color }}>{ROLES[p.role].icon} {ROLES[p.role].name}</span>}
+                  <small>{[p.id === me.id && "you", p.id === snap.host && "host"].filter(Boolean).join(", ")}</small>
+                </li>
+              ))}
+            </ul>
+          </article>
+          <article className="lobby-card lobby-card--twist">
+            <h2>Today&apos;s twist</h2>
+            <p className="daily-twist">
+              <span className="twist-badge" aria-hidden="true">⚡</span>
+              <span><strong>{twist.title}</strong> — {twist.description}</span>
+            </p>
+          </article>
+          <article className="lobby-card lobby-card--job">
+            <h2>The job</h2>
+            <ul className="job checklist">
+              {lobbyBriefing(snap.rooms).map((line) => <li key={line}><span className="check-icon" aria-hidden="true">☐</span>{line}</li>)}
+            </ul>
+          </article>
+          <article className="lobby-card lobby-card--roles">
+            <h2>Roles</h2>
+            <ul className="roles-legend">
+              {Object.values(ROLES).map((r) => (
+                <li key={r.id}>
+                  <span className="role-icon" style={{ color: r.color }} aria-hidden="true">{r.icon}</span>
+                  <span><strong>{r.name}</strong> — {r.description}</span>
+                </li>
+              ))}
+            </ul>
+          </article>
+          <article className="lobby-card lobby-card--atmosphere">
+            <h2>Atmosphere</h2>
+            <div className="control-groups">
+              <div className="control-group">
+                <h3>Time of day</h3>
+                <div className="toggle-row">
+                  {(["night", "day"] as TimeOfDay[]).map((t) => (
+                    <button key={t} type="button" className={`chip${snap.timeOfDay === t ? " on" : ""}`} disabled={!isHost}
+                      onClick={() => pickTime(t)}>{t === "night" ? "🌙 Night" : "☀ Day"}</button>
+                  ))}
+                </div>
+                <p className="note subtle">{TIME_LABELS[snap.timeOfDay]}</p>
+              </div>
+              <div className="control-group">
+                <h3>Music</h3>
+                <div className="toggle-row">
+                  {(["a", "b", "rotate"] as BgmTrack[]).map((t) => (
+                    <button key={t} type="button" className={`chip${snap.bgmTrack === t ? " on" : ""}`} disabled={!isHost}
+                      onClick={() => pickBgm(t)}>{t === "a" ? "Track A" : t === "b" ? "Track B" : "Auto"}</button>
+                  ))}
+                </div>
+                <p className="note subtle">{BGM_LABELS[snap.bgmTrack]}</p>
+              </div>
+            </div>
+            {guideVoiceHint && <p className="note subtle voice-hint">{guideVoiceHint}</p>}
+          </article>
+          <article className="lobby-card lobby-card--controls">
+            <h2>Controls</h2>
+            <dl className="controls">
+              {CONTROLS.map(([key, what]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{what}</dd></div>)}
+            </dl>
+            <p className="note" title="Hard horror — fewer zombies than before, extra ammo/medkits. Lobby door leads to the courtyard.">
+              Hard horror — fairer stock. E at lobby for courtyard. Stairs marked SEEDHI. Headphones recommended.
+            </p>
+          </article>
+        </div>
+        <footer className="lobby-actions">
           {me.id === snap.host
-            ? <button className="btn wide" onClick={onStart}>Start the ten minutes</button>
-            : <p className="waiting">Waiting for {host ? host.name : "the host"} to start</p>}
-          <button className="link" onClick={onLeave}>Leave room</button>
-        </section>
+            ? <button type="button" className="btn cta wide" onClick={startMatch}>Start the ten minutes</button>
+            : <p className="waiting">Waiting for {host ? host.name : "the host"} to start…</p>}
+          <button type="button" className="link" onClick={() => { uiTap(); onLeave(); }}>Leave room</button>
+        </footer>
       </div>
     </main>
   );
@@ -239,6 +308,10 @@ function prompt(snap: Snapshot, me: PlayerSnap, use: NonNullable<Hud["use"]>): {
     case "exit":
       if (!snap.power) return { key: false, text: "Sealed until the power is back" };
       return squadAtExit(snap.players) ? { key: true, text: "Get out" } : { key: false, text: "Wait here for the rest of your squad" };
+    case "street":
+      return { key: true, text: "Step outside — courtyard & street loot" };
+    case "enter":
+      return { key: true, text: "Re-enter the building lobby" };
   }
 }
 
@@ -251,15 +324,21 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
   const gun = WEAPONS[me.weapon];
   const low = me.status === "up" && me.hp <= 35;
   const tip = hud.use && me.status === "up" ? prompt(snap, me, hud.use) : null;
+  const pulseTip = tip?.key ? tip.text : objective(snap);
+  const nextFloor = nextTokenFloor(snap);
+  const [focusRoom, setFocusRoom] = useState<number | null>(null);
   const elapsed = MATCH_SECONDS - snap.timer;
   return (
     <div className={`hud${snap.timeOfDay === "night" ? " night" : " day"}`}>
       {snap.timeOfDay === "night" && <div className="haunt-vignette" aria-hidden="true" />}
       {guideLine && (
-        <div className="cctv-feed">
-          <span className="rec" aria-hidden="true">● REC</span>
-          <small>{guideLine.speaker ?? "अज्ञात — कैमरा १२"}</small>
-          <p>{guideLine.text}</p>
+        <div className="cctv-feed" role="status" aria-live="polite">
+          <div className="cctv-chrome" aria-hidden="true">
+            <span className="rec">● REC</span>
+            <span className="cam-id">CAM 12</span>
+          </div>
+          <small className="cctv-speaker">{guideLine.speaker ?? "अज्ञात — कैमरा १२"}</small>
+          <p className="cctv-text">{guideLine.text}</p>
         </div>
       )}
       {low && <div className="low-health" />}
@@ -278,7 +357,9 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
         <div>
           <strong>{zone(snap, me.f).name}</strong>
           <span className="zone-tag">{zone(snap, me.f).tagline}</span>
+          {me.f === STREET_F && <span>Courtyard — zombies can spill outside</span>}
           {me.f > 0 && <span>{snap.cards.includes(me.f) ? "Token secured here" : "Access token still hidden here"}</span>}
+          {me.f === 0 && <span>Lobby — E at door for courtyard</span>}
         </div>
       </div>
 
@@ -295,12 +376,25 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
       )}
       <div className="task">
         <strong className={snap.timer <= 60 ? "late" : ""}>{clock(snap.timer)}</strong>
-        <p>{objective(snap)}</p>
-        <ol aria-label="Rooms to clear" className="room-tokens">
+        <p className={`objective-line${tip?.key ? " pulse-next" : ""}`} title={pulseTip}>
+          <span className="objective-icon" aria-hidden="true">◎</span>
+          {objective(snap)}
+        </p>
+        <ol aria-label="Rooms to clear" className="room-tokens checklist-hud">
           {Array.from({ length: FLOORS }, (_, f) => f > 0 && (
-            <li key={zone(snap, f).name} title={zone(snap, f).name} className={snap.cards.includes(f) ? "got" : ""}
-              style={snap.cards.includes(f) ? { background: zone(snap, f).accent } : undefined}>
-              {zone(snap, f).name.split(" ")[0]}
+            <li key={zone(snap, f).name}
+              title={focusRoom === f ? `${zone(snap, f).name} — ${snap.cards.includes(f) ? "cleared" : "find token on this floor"}` : zone(snap, f).name}
+              className={[
+                snap.cards.includes(f) ? "got" : "pending",
+                f === nextFloor && nextFloor > 0 ? "next-hint" : "",
+              ].filter(Boolean).join(" ")}
+              role="button"
+              tabIndex={0}
+              onClick={() => { uiTap(); setFocusRoom(f); }}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFocusRoom(f); } }}
+              style={snap.cards.includes(f) ? { background: zone(snap, f).accent, borderColor: "transparent" } : undefined}>
+              <span className="token-check" aria-hidden="true">{snap.cards.includes(f) ? "✓" : "○"}</span>
+              <span className="token-label">{zone(snap, f).name.split(" ")[0]}</span>
             </li>
           ))}
         </ol>
@@ -416,7 +510,7 @@ export function Results({ snap, me, onStart, onLeave }: {
           </tbody>
         </table>
         {me.id === snap.host
-          ? <button className="btn wide" onClick={onStart}>Play again</button>
+          ? <button type="button" className="btn cta wide" onClick={() => { uiConfirm(); onStart(); }}>Play again</button>
           : <p className="waiting">Waiting for {host ? host.name : "the host"} to go again</p>}
         <button className="link" onClick={onLeave}>Leave room</button>
       </div>

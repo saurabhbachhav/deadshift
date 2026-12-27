@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import {
-  COMPANIES, ClientMsg, EYE, Item, MAX_HP, PLAYER_RADIUS, PlayerSnap, STARTS, ServerMsg, Snapshot, Use, WEAPONS,
+  COMPANIES, ClientMsg, EYE, Item, MAX_HP, PLAYER_RADIUS, PlayerSnap, STARTS, ServerMsg, Snapshot, STREET_F, Use, WEAPONS,
   WeaponId, ZOMBIES, ZombieKind, findUse, slide, toWorld,
 } from "../shared/game";
 import { disposeAudio, duckAmbience, play, playScare, setAmbienceStress, startAmbience } from "./sound";
@@ -16,9 +16,21 @@ import { StoryBeats } from "./storyBeats";
 import { buildPickupStapler } from "./gunMesh";
 import { ViewModel } from "./viewmodel";
 import type { RoomSkin } from "../shared/themes";
-import { animateZombie, buildZombieMesh, tagZombieHits, type ZombieActor } from "./zombieMesh";
+import type { ZombieActor } from "./zombieMesh";
+import {
+  animateMate,
+  animateZombieCharacter,
+  buildLocalBody,
+  buildMate as buildMateModel,
+  buildZombieCharacter,
+  disposeCharacterActor,
+  playZombieDeath,
+  preloadCharacterModels,
+  type MateActor,
+} from "./characters";
 import { HauntFx, addBloodDecal } from "./hauntFx";
 import { SecurityGuide } from "./securityGuide";
+import { GfxPost, type GfxQuality } from "./postprocess";
 
 export interface Hud {
   ammo: number; reloading: boolean; locked: boolean; hurtAt: number;
@@ -35,10 +47,10 @@ const BASE_TORCH = 75;
 const BASE_TORCH_RANGE = 30;
 const BASE_FOG = 0.05;
 export const PLAYER_COLORS = ["#38bdf8", "#f472b6", "#facc15", "#a78bfa", "#fb923c", "#4ade80"];
-interface Actor {
-  group: THREE.Group; legs: THREE.Mesh[]; arms: THREE.Mesh[]; label?: THREE.Sprite;
-  tx: number; tz: number; tyaw: number;
-}
+type Actor = MateActor;
+
+const TPP_DISTANCE = 2.85;
+const TPP_HEIGHT = 0.5;
 
 const box = new THREE.BoxGeometry(1, 1, 1);
 function part(parent: THREE.Object3D, mat: THREE.Material, size: number[], pos: number[]) {
@@ -68,7 +80,9 @@ export class Game {
   private torchMul = 1;
   private lastFloor = 0;
   private mates = new Map<string, Actor>();
-  private corpses: { actor: Actor; since: number }[] = [];
+  private localBody: Actor | null = null;
+  private thirdPerson = false;
+  private corpses: { actor: Actor | ZombieActor; since: number }[] = [];
   private vm!: ViewModel;
   private torch = new THREE.SpotLight(0xffeccb, 0, 32, 0.48, 0.68, 2);
   private mateLight = new THREE.PointLight(0xffe2b8, 0, 7);
@@ -120,6 +134,7 @@ export class Game {
   private nextZombieVoice = 0;
   private playingSince = 0;
   private roomSkins: RoomSkin[] = [];
+  private gfx!: GfxPost;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -133,6 +148,7 @@ export class Game {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.25;
     this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.hud = {
       ammo: this.mag, reloading: false, locked: false, hurtAt: 0, hitAt: 0, headshot: false, aiming: false, use: null, doorAt: 0,
     };
@@ -143,6 +159,7 @@ export class Game {
     this.world.show(0);
     this.fx = new Effects(this.scene);
     this.haunt = new HauntFx(this.scene, canvas);
+    this.gfx = new GfxPost(this.renderer, this.scene, this.camera);
     this.vm = new ViewModel(this.camera, this.haloMap);
     // Held low and to the side, so everything it lights throws a shadow you can see.
     this.torch.position.set(0.28, -0.25, 0.1);
@@ -178,8 +195,10 @@ export class Game {
         return this.voice.speak("Koi dekh raha hai…", { volume: 0.35, pitch: 0.05, rate: 0.55 });
       },
     }, { canScare: () => this.playing && this.hud.locked && this.me?.status === "up" });
+    void preloadCharacterModels();
     this.bindInput();
     this.resize();
+    this.gfx.setQuality(this.gfxQuality());
     this.onHud(this.hud);
     this.loop();
   }
@@ -192,6 +211,7 @@ export class Game {
     this.story.reset();
     this.guide.reset();
     this.haunt.dispose();
+    this.gfx.dispose();
     this.cleanup.abort();
     this.stopAmbience();
     disposeAudio();
@@ -294,31 +314,23 @@ export class Game {
   }
 
   private buildZombie(kind: ZombieKind, id: number): ZombieActor {
-    const actor = buildZombieMesh({ mat: (c) => this.mat(c), eyes: this.eyes, blood: this.bloodMat }, kind, id);
-    tagZombieHits(actor, id);
+    const actor = buildZombieCharacter(
+      { mat: (c) => this.mat(c), eyes: this.eyes, blood: this.bloodMat },
+      kind,
+      id,
+    );
     this.addShadow(actor.group);
-    for (const m of actor.group.children) if (m instanceof THREE.Mesh) m.castShadow = true;
+    actor.group.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true; });
     this.scene.add(actor.group);
     return actor;
   }
 
   private buildMate(name: string, color: string): Actor {
-    const group = new THREE.Group();
-    const vest = this.mat(new THREE.Color(color).getHex());
-    const skin = this.mat(0xc68e68);
-    part(group, this.mat(0xd9dde2), [0.52, 0.68, 0.28], [0, 1.1, 0]);
-    part(group, vest, [0.56, 0.5, 0.33], [0, 1.14, 0]);
-    part(group, skin, [0.32, 0.35, 0.32], [0, 1.65, 0]);
-    part(group, this.mat(0x211a15), [0.34, 0.12, 0.34], [0, 1.82, -0.01]);
-    const legs = [-0.14, 0.14].map((x) => part(group, this.mat(0x2a3342), [0.2, 0.76, 0.22], [x, 0.38, 0]));
-    const arms = [-0.2, 0.26].map((x) => part(group, skin, [0.12, 0.12, 0.5], [x, 1.26, 0.3]));
-    part(group, this.mat(0x20242b), [0.07, 0.1, 0.5], [0.12, 1.3, 0.62]);
-    const label = nameTag(name, color);
-    group.add(label);
-    this.addShadow(group);
-    for (const m of group.children) m.castShadow = !(m instanceof THREE.Sprite);
-    this.scene.add(group);
-    return { group, legs, arms, label, tx: 0, tz: 0, tyaw: 0 };
+    const actor = buildMateModel(name, color);
+    this.addShadow(actor.group);
+    actor.group.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true; });
+    this.scene.add(actor.group);
+    return actor;
   }
 
   /** A soft dark patch that keeps feet on the ground. It never counts as a hit. */
@@ -330,10 +342,9 @@ export class Game {
     group.add(mesh);
   }
 
-  private removeActor(a: Actor) {
+  private removeActor(a: Actor | ZombieActor) {
     this.scene.remove(a.group);
-    a.label?.material.map?.dispose();
-    a.label?.material.dispose();
+    disposeCharacterActor(a as Actor);
   }
 
   // ---- Server messages ----
@@ -404,9 +415,10 @@ export class Game {
     this.world.show(f);
     const day = this.snap?.timeOfDay === "day";
     const fog = this.scene.fog as THREE.FogExp2;
-    fog.color.set(day ? 0x8a9aaa : DARK).lerp(new THREE.Color(FLOOR_TINTS[f] ?? FLOOR_TINTS[0]), day ? 0.35 : 0.2);
+    const tintF = f >= 0 ? f : 0;
+    fog.color.set(day ? 0x8a9aaa : DARK).lerp(new THREE.Color(f === STREET_F ? 0x6b8f71 : FLOOR_TINTS[tintF] ?? FLOOR_TINTS[0]), day ? 0.35 : 0.2);
     if (this.playing && prev !== f) {
-      const name = this.roomSkins[f]?.name ?? COMPANIES[f]?.name ?? "this zone";
+      const name = f === STREET_F ? "Connaught Courtyard" : (this.roomSkins[f]?.name ?? COMPANIES[f]?.name ?? "this zone");
       this.guide.onFloorChange(f, name, (l) => {
         this.onGuide?.(l);
         this.guideVoice.speak(l.text);
@@ -465,6 +477,7 @@ export class Game {
     const day = s.timeOfDay === "day";
     this.world.setTimeOfDay(day);
     this.haunt.setNight(!day);
+    this.gfx.setNight(!day);
     this.scene.background = new THREE.Color(day ? 0x7a8a96 : DARK);
     this.renderer.toneMappingExposure = day ? 1.58 : 1.25;
     this.torchMul = day ? 0.42 : 1;
@@ -484,7 +497,7 @@ export class Game {
       if (key !== prev) {
         this.roomSkins = s.rooms;
         this.world.resetThemes();
-        if (this.f >= 0) this.world.show(this.f);
+        this.world.show(this.f);
       }
     }
     this.applyTwist(s);
@@ -547,6 +560,7 @@ export class Game {
     this.sync(this.zombies, s.zombies.filter((z) => z.f === this.f), (z) => this.buildZombie(z.kind, z.id), (a, id) => {
       if (restarted || alive.has(id)) this.removeActor(a); // took the stairs
       else {
+        playZombieDeath(a);
         this.corpses.push({ actor: a, since: performance.now() });
         const p = a.group.position;
         this.fx.burst(new THREE.Vector3(p.x, 1.2 * a.group.scale.x, p.z), 0x7a1010, 22, 3.2);
@@ -567,7 +581,7 @@ export class Game {
     }
   }
 
-  private sync<K, A extends Actor, T extends { id: K; x: number; z: number; yaw: number }>(
+  private sync<K, A extends { group: THREE.Group; tx: number; tz: number; tyaw: number }, T extends { id: K; x: number; z: number; yaw: number }>(
     actors: Map<K, A>, items: T[], make: (t: T) => A, gone: (a: A, id: K) => void,
   ) {
     const live = new Set(items.map((i) => i.id));
@@ -627,6 +641,7 @@ export class Game {
       if (e.repeat) return;
       this.keys.add(e.code);
       if (e.code === "KeyR") this.reload();
+      if (e.code === "KeyV") this.thirdPerson = !this.thirdPerson;
       if (e.code === "KeyE") this.send({ t: "use", on: true });
     }, { signal });
     addEventListener("keyup", (e) => {
@@ -648,10 +663,19 @@ export class Game {
   }
 
   private resize() {
-    this.renderer.setPixelRatio(this.pixelRatio);
-    this.renderer.setSize(innerWidth, innerHeight, false);
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
+    this.syncGfxResize();
+  }
+
+  private syncGfxResize() {
+    this.gfx.resize(innerWidth, innerHeight, this.pixelRatio);
+  }
+
+  private gfxQuality(): GfxQuality {
+    if (this.pixelRatio <= 0.75) return "low";
+    if (this.pixelRatio < 1.25) return "medium";
+    return "high";
   }
 
   // ---- Shooting ----
@@ -678,6 +702,7 @@ export class Game {
     this.recoil = Math.min(0.13, this.recoil + (this.weapon === "shotgun" ? 0.11 : 0.045) * (1 - ads * 0.35));
     this.shake = Math.min(1, this.shake + (this.weapon === "shotgun" ? 0.3 : 0.07));
     this.vm.onShot(now, this.weapon === "shotgun" ? 1.4 : 1);
+    this.gfx.pulseMuzzle(now);
     play(this.weapon);
     duckAmbience(90);
 
@@ -730,6 +755,7 @@ export class Game {
     this.fx.update(dt, now);
     this.world.update(now, this.camera.position, this.f);
     this.updateTorch(now);
+    this.gfx.setTorchBloom(this.torch.intensity);
     this.updateSound(now);
   const me = this.me;
     if (this.snap && me) {
@@ -745,7 +771,7 @@ export class Game {
     }
     this.setHud({ ammo: this.mag, reloading: this.me?.reloading ?? false, aiming: this.aiming });
     this.adjustQuality(dt, now);
-    this.renderer.render(this.scene, this.camera);
+    this.gfx.render(now);
   };
 
   /** Lowers the resolution on slow laptops instead of letting the frame rate drop. */
@@ -760,6 +786,7 @@ export class Game {
       this.torch.shadow.map = null;
       this.resize();
     }
+    this.gfx.setQuality(this.gfxQuality());
   }
 
   private movePlayer(dt: number) {
@@ -795,8 +822,15 @@ export class Game {
     const watch = status === "dead" ? this.snap?.players.find((p) => p.status === "up") : undefined;
     const mate = watch && this.mates.get(watch.id);
     const bob = Math.sin(this.stride * 2) * 0.025;
+    const tpp = this.thirdPerson && !this.aiming && status === "up" && !watch;
     if (mate) this.camera.position.set(mate.group.position.x, 2.7, mate.group.position.z);
-    else this.camera.position.set(this.x, status === "up" ? EYE + bob : 0.5, this.z);
+    else if (tpp) {
+      this.camera.position.set(
+        this.x + Math.sin(this.yaw) * TPP_DISTANCE,
+        EYE + TPP_HEIGHT + bob,
+        this.z + Math.cos(this.yaw) * TPP_DISTANCE,
+      );
+    } else this.camera.position.set(this.x, status === "up" ? EYE + bob : 0.5, this.z);
     const jolt = this.shake * this.shake * 0.05;
     this.camera.rotation.set(
       this.pitch + this.recoil * 0.3 + (Math.random() - 0.5) * jolt,
@@ -835,21 +869,15 @@ export class Game {
 
   private animate(dt: number, now: number) {
     const ease = 1 - Math.exp(-12 * dt);
-    const step = (a: Actor, undead: boolean) => {
+    const stepRemote = (a: Actor) => {
       const p = a.group.position;
       const moving = Math.hypot(a.tx - p.x, a.tz - p.z) > 0.03;
       p.x += (a.tx - p.x) * ease;
       p.z += (a.tz - p.z) * ease;
       const turn = a.tyaw - a.group.rotation.y;
       a.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
-      const swing = moving ? Math.sin(now * 0.009 + a.group.id) : 0;
-      a.legs[0].rotation.x = swing * 0.55;
-      a.legs[1].rotation.x = -swing * 0.55;
-      if (!undead) return;
-      const reach = Math.sin(now * 0.004 + a.group.id);
-      a.group.rotation.z = reach * 0.07;
-      a.arms[0].rotation.x = reach * 0.22 - 0.1;
-      a.arms[1].rotation.x = -reach * 0.22 - 0.1;
+      const sprint = moving && Math.hypot(a.tx - p.x, a.tz - p.z) > 0.12;
+      animateMate(a, moving, sprint, dt, now);
     };
     for (const a of this.zombies.values()) {
       const p = a.group.position;
@@ -858,16 +886,38 @@ export class Game {
       p.z += (a.tz - p.z) * ease;
       const turn = a.tyaw - a.group.rotation.y;
       a.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
-      animateZombie(a, moving, now, dt);
+      animateZombieCharacter(a, moving, now, dt);
     }
-    for (const a of this.mates.values()) step(a, false);
+    for (const a of this.mates.values()) stepRemote(a);
 
-    // The dead topple backwards, then sink into the ground.
+    const localMoving = this.keys.has("KeyW") || this.keys.has("KeyS") || this.keys.has("KeyA") || this.keys.has("KeyD");
+    const localSprint = localMoving && this.keys.has("ShiftLeft");
+    if (this.playing && this.me?.status === "up") {
+      if (!this.localBody) {
+        const idx = this.snap?.players.findIndex((p) => p.id === this.myId) ?? 0;
+        this.localBody = buildLocalBody(PLAYER_COLORS[idx % PLAYER_COLORS.length]);
+        this.addShadow(this.localBody.group);
+        this.scene.add(this.localBody.group);
+      }
+      this.localBody.group.position.set(this.x, 0, this.z);
+      this.localBody.group.rotation.y = this.yaw + Math.PI;
+      this.localBody.group.visible = this.thirdPerson && !this.aiming;
+      animateMate(this.localBody, localMoving, localSprint, dt, now);
+    } else if (this.localBody) {
+      this.localBody.group.visible = false;
+    }
+
+    // The dead topple backwards, then sink into the ground (box rigs only).
     this.corpses = this.corpses.filter(({ actor, since }) => {
       const t = (now - since) / 1000;
-      if (t > 1.6) {
+      if (t > 2.4) {
         this.removeActor(actor);
         return false;
+      }
+      const glb = (actor as MateActor).glb ?? (actor as ZombieActor & { glb?: MateActor["glb"] }).glb;
+      if (glb?.death) {
+        glb.mixer.update(dt);
+        return true;
       }
       actor.group.rotation.order = "YXZ";
       actor.group.rotation.x = -Math.min(1, (t / 0.35) ** 2) * (Math.PI / 2);
@@ -875,8 +925,8 @@ export class Game {
       return true;
     });
 
-    const moving = this.keys.has("KeyW") || this.keys.has("KeyS") || this.keys.has("KeyA") || this.keys.has("KeyD");
-    const sprinting = moving && this.keys.has("ShiftLeft");
+    const moving = localMoving;
+    const sprinting = localSprint;
     const reloading = this.me?.reloading ?? false;
     const reloadMs = WEAPONS[this.weapon].reload;
     this.vm.update({
@@ -892,7 +942,7 @@ export class Game {
       reloading,
       reloadT: reloading ? now - this.reloadFrom : 0,
       reloadMs,
-      visible: this.playing && this.me?.status === "up",
+      visible: this.playing && this.me?.status === "up" && (!this.thirdPerson || this.aiming),
     });
     this.mouseX = 0;
     this.mouseY = 0;
@@ -964,22 +1014,3 @@ function flareTexture() {
   return new THREE.CanvasTexture(c);
 }
 
-function nameTag(name: string, color: string) {
-  const c = document.createElement("canvas");
-  c.width = 256;
-  c.height = 64;
-  const g = c.getContext("2d")!;
-  g.font = "bold 34px sans-serif";
-  g.textAlign = "center";
-  g.lineWidth = 7;
-  g.strokeStyle = "#000";
-  g.fillStyle = color;
-  g.strokeText(name, 128, 44, 250);
-  g.fillText(name, 128, 44, 250);
-  const map = new THREE.CanvasTexture(c);
-  map.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: false, fog: false }));
-  sprite.scale.set(1.5, 0.375, 1);
-  sprite.position.y = 2.2;
-  return sprite;
-}

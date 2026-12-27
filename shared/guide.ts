@@ -1,11 +1,12 @@
-import { CARDS, Snapshot, squadAtExit } from "./game";
+import { CARDS, Snapshot, STREET_F, squadAtExit } from "./game";
 import { FLOOR5_INDEX } from "./floor5Mystery";
 import { canRestorePower } from "./thriller";
 import type { RoomSkin } from "./themes";
 
 /** CCTV overlay label — Hindi. */
 export function guideSpeaker(floor: number) {
-  return `अज्ञात — कैमरा ${12 + (floor % 6)}`;
+  if (floor === STREET_F) return "अज्ञात — बाहर CAM";
+  return `अज्ञात — कैमरा ${12 + (Math.max(0, floor) % 6)}`;
 }
 
 export interface GuideLine {
@@ -15,23 +16,32 @@ export interface GuideLine {
 }
 
 function zone(rooms: RoomSkin[], f: number) {
-  return rooms[f]?.name ?? `मंज़िल ${f + 1}`;
+  if (f === STREET_F) return "Connaught Courtyard";
+  return rooms[f]?.name ?? `zone ${f + 1}`;
 }
 
-/** Hindi / Hinglish security-camera directions for HUD + TTS. */
+/** Short, crisp Hindi — security command tone. */
 export function securityGuideLine(
   snap: Snapshot,
   me: { f: number; status: string },
-  ctx: { nearLift: boolean; stale: boolean },
+  ctx: { nearLift: boolean; nearStairs: boolean; stale: boolean },
 ): GuideLine | null {
   if (snap.phase !== "play" || me.status === "dead") return null;
   const rooms = snap.rooms;
   const speaker = guideSpeaker(me.f);
 
+  if (me.f === STREET_F) {
+    return {
+      speaker,
+      text: "Bahar ho. Loot lo, par building ke andar wapas aao — seedhi se upar, tokens lo, power on, phir exit.",
+      whisper: true,
+    };
+  }
+
   if (ctx.stale) {
     return {
       speaker,
-      text: "Seedhi bayein taraf lo — yahi chakkar me mat ghoomo. Access token khud nahi milega.",
+      text: "Seedhi pakdo. Left core — upar jaao. Lift band hai jab tak power nahi.",
       whisper: true,
     };
   }
@@ -41,22 +51,22 @@ export function securityGuideLine(
     const wing = zone(rooms, FLOOR5_INDEX);
     return {
       speaker,
-      text: `${wing} — Helix wing me drive dhoondo. Fuse box tab tak band, jab tak woh drive na mile.`,
+      text: `${wing}. Helix drive pehle. Fuse tabhi khulega.`,
       whisper: true,
     };
   }
 
   if (missing > 0) {
-    const need = snap.cards.length
-      ? `Agla token shayad ${zone(rooms, snap.cards[snap.cards.length - 1]! + 1)} ya kisi aur room me ho.`
-      : "Upar wale rooms me jao — lobby ke alawa har zone me access token chhupa hai.";
-    return { speaker, text: `${missing} room baaki. ${need}` };
+    const hint = ctx.nearStairs
+      ? "Seedhi se upar — agla room."
+      : "Core ke paas seedhi dhundo — har room me token.";
+    return { speaker, text: `${missing} room baaki. ${hint}` };
   }
 
   if (!snap.hasFloor5Artifact) {
     return {
       speaker,
-      text: `Pehle ${zone(rooms, FLOOR5_INDEX)} se Helix drive uthao — tabhi fuse box maanega.`,
+      text: `Helix drive. ${zone(rooms, FLOOR5_INDEX)}. Bina iske power nahi milega.`,
     };
   }
 
@@ -64,47 +74,57 @@ export function securityGuideLine(
     return {
       speaker,
       text: canRestorePower({ cards: snap.cards, hasFloor5Artifact: snap.hasFloor5Artifact, power: snap.power })
-        ? "Fuse box ready hai — E dabaye rakho, jab tak power wapas na aa jaye."
-        : "Saare token mil gaye. Fuse room dhoondo aur power restore karo.",
+        ? "Fuse box. E dabaye rakho. Jaldi."
+        : "Fuse room. Power restore karo.",
     };
   }
 
   if (ctx.nearLift) {
     return {
       speaker,
-      text: "Lift chal rahi hai. Neeche lobby jao — darwaza tabhi khulega jab sab saath hon.",
+      text: "Lift chal rahi hai. Neeche lobby — sab saath, phir bahar.",
     };
   }
 
   if (me.f === 0) {
-    return squadAtExit(snap.players)
-      ? { speaker, text: "Sab exit pe hain — bahar nikal jao. Tumne kar dikhaya." }
-      : { speaker, text: "Lobby exit pe ruko — kisi ko peeche mat chhodo.", whisper: true };
+    if (squadAtExit(snap.players)) {
+      return { speaker, text: "Exit khula. Niklo. Ab." };
+    }
+    return {
+      speaker,
+      text: "Lobby. Exit ke paas ruko. Ya courtyard se loot — phir wapas andar.",
+      whisper: true,
+    };
   }
 
   return {
     speaker,
-    text: me.f > 0
-      ? "Neeche seedhi ya lift — power aa gaya, lift chal rahi hai. Lobby exit hi rasta hai."
-      : "Poori squad front door pe ikattha karo.",
+    text: snap.power
+      ? "Power on. Seedhi ya lift — neeche lobby. Exit."
+      : "Neeche jao. Seedhi left core. Lift tab tak mat socho.",
   };
 }
 
-/** Match-start line (Hindi). */
 export const GUIDE_MATCH_START: GuideLine = {
   speaker: guideSpeaker(0),
-  text: "Night shift shuru. Har room ka access token lo, phir power, phir lobby se bahar. Main dekh raha hoon.",
+  text: "Sun. Dus minute. Har room ka token. Helix drive. Power. Sab saath bahar. Main dekh raha hoon.",
 };
 
-/** Floor-change prompt. */
 export function guideFloorChange(f: number, roomName: string): GuideLine {
-  return f === 0
-    ? {
-        speaker: guideSpeaker(0),
-        text: "Lobby zone — exit tab tak band jab tak poori squad saath na ho.",
-      }
-    : {
-        speaker: guideSpeaker(f),
-        text: `Ab tum ${roomName} zone me ho. Seedhi bayein taraf — lift tab tak band, jab tak power wapas nahi.`,
-      };
+  if (f === STREET_F) {
+    return {
+      speaker: guideSpeaker(STREET_F),
+      text: "Courtyard. Khula area. Andar wapas — main entrance.",
+    };
+  }
+  if (f === 0) {
+    return {
+      speaker: guideSpeaker(0),
+      text: "Lobby. Courtyard side se andar aao. Exit tab tak band.",
+    };
+  }
+  return {
+    speaker: guideSpeaker(f),
+    text: `${roomName}. Seedhi left core — upar ya neeche. Lift = power ke baad.`,
+  };
 }
