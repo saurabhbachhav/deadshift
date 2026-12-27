@@ -1,14 +1,14 @@
 import * as THREE from "three";
 import { GLTF, GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
-import { ZOMBIES, ZombieKind } from "../shared/game";
+import { ZOMBIES, ZombieKind, ZombieState } from "../shared/game";
+import { ZombieActor, ZombieMats, animateZombie } from "./zombieMesh";
 import {
-  ZombieActor,
-  ZombieMats,
-  animateZombie,
-  buildZombieMesh,
-  tagZombieHits,
-} from "./zombieMesh";
+  applyBillboardVisualState,
+  bobBillboard,
+  buildZombieBillboard,
+  preloadZombieBillboardTexture,
+} from "./zombieBillboard";
 
 /** Inner model faces +Z; gameplay yaw faces −Z at rotation 0. */
 const MODEL_YAW_OFFSET = Math.PI;
@@ -56,12 +56,16 @@ export function preloadCharacterModels(): Promise<void> {
           () => resolve(null),
         );
       });
-    loadPromise = Promise.all([tryLoad(MODEL_PATHS.player), tryLoad(MODEL_PATHS.zombie)]).then(([p, z]) => {
+    loadPromise = Promise.all([
+      tryLoad(MODEL_PATHS.player),
+      tryLoad(MODEL_PATHS.zombie),
+      preloadZombieBillboardTexture().catch(() => undefined),
+    ]).then(([p, z]) => {
       playerGltf = p;
       zombieGltf = z;
-      if ((!p || !z) && !loadWarned) {
+      if (!p && !loadWarned) {
         loadWarned = true;
-        console.warn("[Deadshift] Character model load failed; using procedural meshes until GLBs are available.");
+        console.warn("[Deadshift] Player model load failed; using procedural meshes until GLB is available.");
       }
     });
   }
@@ -238,32 +242,31 @@ function buildBoxMate(group: THREE.Group, color: string) {
   return { legs, arms };
 }
 
-export function buildZombieCharacter(mats: ZombieMats, kind: ZombieKind, id: number): ZombieActor {
-  if (zombieGltf) {
-    const group = new THREE.Group();
-    const built = attachGlbRoot(group, zombieGltf);
-    normalizeHumanScale(built.root, 1.62 * ZOMBIES[kind].scale);
-    zombieTint(built.root, kind);
-    const actor: ZombieActor & { glb?: GlbAnim } = {
-      group,
-      legs: [],
-      arms: [],
-      torso: built.root as unknown as THREE.Mesh,
-      headMeshes: [],
-      id,
-      kind,
-      shamble: id * 0.37,
-      speedWobble: 0.85 + (id % 7) * 0.04,
-      tx: 0,
-      tz: 0,
-      tyaw: 0,
-      glb: built.glb,
-    };
-    tagGlbZombieHits(group, id);
-    return actor;
+export function applyZombieVisualState(group: THREE.Group, state: ZombieState, kind?: ZombieKind) {
+  if (group.userData.billboard && kind) {
+    applyBillboardVisualState(group, kind, state);
+    group.visible = true;
+    return;
   }
-  const actor = buildZombieMesh(mats, kind, id);
-  tagZombieHits(actor, id);
+  const ghost = state === "dormant";
+  const alert = state === "alert";
+  group.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const mats = [o.material].flat();
+    for (const m of mats) {
+      if (!m || !(m instanceof THREE.Material)) continue;
+      m.transparent = ghost || alert;
+      m.opacity = ghost ? 0.5 : alert ? 0.78 : 1;
+      m.depthWrite = !ghost;
+      m.needsUpdate = true;
+    }
+  });
+  group.visible = true;
+}
+
+export function buildZombieCharacter(_mats: ZombieMats, kind: ZombieKind, id: number): ZombieActor {
+  const actor = buildZombieBillboard(kind, id);
+  actor.group.userData.billboard = true;
   return actor;
 }
 
@@ -302,14 +305,20 @@ export function animateMate(a: MateActor, moving: boolean, sprinting: boolean, d
 
 type ZombieWithGlb = ZombieActor & { glb?: GlbAnim };
 
-export function animateZombieCharacter(a: ZombieWithGlb, moving: boolean, now: number, dt: number) {
-  if (a.glb) {
-    if (a.glb.state !== "death") setGlbState(a.glb, moving ? "walk" : "idle", moving ? 0.82 + (a.id % 5) * 0.03 : 1);
-    a.glb.mixer.update(dt);
-    if (moving) a.group.position.y = Math.max(0, Math.sin(now * 0.004 + a.shamble) * 0.02);
+export function animateZombieCharacter(a: ZombieWithGlb, moving: boolean, now: number, dt: number, state: ZombieState = "hunt") {
+  const huntMove = state === "hunt" && moving;
+  if (a.billboard) {
+    bobBillboard(a.group, huntMove, now, a.shamble);
     return;
   }
-  animateZombie(a, moving, now, dt);
+  if (a.glb) {
+    if (a.glb.state !== "death") setGlbState(a.glb, huntMove ? "walk" : "idle", huntMove ? 0.82 + (a.id % 5) * 0.03 : 1);
+    a.glb.mixer.update(dt);
+    if (huntMove) a.group.position.y = Math.max(0, Math.sin(now * 0.004 + a.shamble) * 0.02);
+    else a.group.position.y = 0;
+    return;
+  }
+  animateZombie(a, huntMove, now, dt);
 }
 
 export function playMateDeath(a: MateActor) {

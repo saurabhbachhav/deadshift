@@ -1,5 +1,8 @@
 // Rules and message types shared by the server and the browser.
-import { FLOORS, STATIONS, STREET_F, Station, hasStation, lineOfSight, toWorld } from "./building";
+import { AREA } from "./area";
+import { FLOORS, LOBBY_STREET_EXITS, STATIONS, STREET_DOOR_PAD, STREET_F, STREET_ROAD_PAD, STREET_TO_ENTER, Station, hasStation, lineOfSight, toWorld } from "./building";
+
+export { AREA, LOBBY_STREET_EXITS, STREET_DOOR_PAD, STREET_ROAD_PAD, STREET_TO_ENTER };
 import type { RoleId } from "./roles";
 import type { StoryPhase } from "./thriller";
 import type { TwistId } from "./daily";
@@ -54,7 +57,11 @@ export interface PlayerSnap {
   /** gun is the one you found; weapon is the one in your hands. The pistol never runs out of spare rounds. */
   gun: WeaponId | null; weapon: WeaponId; mag: number; ammo: number; reloading: boolean;
 }
-export interface ZombieSnap { id: number; kind: ZombieKind; f: number; x: number; z: number; yaw: number }
+export type ZombieState = "dormant" | "alert" | "hunt";
+
+export interface ZombieSnap {
+  id: number; kind: ZombieKind; f: number; x: number; z: number; yaw: number; state: ZombieState;
+}
 export type ItemKind = "gun" | "ammo" | "medkit" | "card" | "drive";
 export interface Item { id: number; kind: ItemKind; weapon?: WeaponId; f: number; x: number; z: number }
 export type { RoomSkin } from "./themes";
@@ -81,6 +88,10 @@ export interface Snapshot {
   /** Room UI language (host sets in lobby). */
   locale: Locale;
   players: PlayerSnap[]; zombies: ZombieSnap[];
+  /** Living zombies in the building (finite mission pool). */
+  zombiesAlive: number;
+  /** Total zombies for this run (12–18 by squad size). */
+  zombiesTotal: number;
 }
 
 export type ServerMsg =
@@ -111,7 +122,7 @@ export type ClientMsg =
   | { t: "join"; name: string; code: string | null }
   | { t: "start"; timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; bgmEnabled?: boolean; locale?: Locale }
   | { t: "opts"; timeOfDay?: TimeOfDay; bgmTrack?: BgmTrack; bgmEnabled?: boolean; locale?: Locale }
-  | { t: "move"; f: number; x: number; z: number; yaw: number }
+  | { t: "move"; f: number; x: number; z: number; yaw: number; sprint?: boolean }
   | { t: "shoot"; yaw: number; pitch: number; hits: { id: number; head: boolean }[] }
   | { t: "reload" }
   | { t: "use"; on: boolean };
@@ -140,7 +151,7 @@ export function findUse(
   const near = (c: [number, number]) => Math.hypot(toWorld(c[0]) - me.x, toWorld(c[1]) - me.z) < REACH;
   const stations = Object.keys(STATIONS) as Station[];
   if (me.f === 0) {
-    const lobby: Station[] = ["exit", "street", "up", "down", "lift"];
+    const lobby: Station[] = ["exit", ...LOBBY_STREET_EXITS, "up", "down", "lift"];
     let pick: Station | null = null;
     let pickD = REACH;
     for (const station of lobby) {
@@ -153,8 +164,18 @@ export function findUse(
     }
     if (pick) return { kind: "station", station: pick };
   }
-  if (me.f === STREET_F && hasStation(me.f, "enter") && near(STATIONS.enter.cell)) {
-    return { kind: "station", station: "enter" };
+  if (me.f === STREET_F) {
+    let pick: Station | null = null;
+    let pickD = REACH;
+    for (const station of ["enter", "enterWest", "enterEast"] as Station[]) {
+      if (!hasStation(me.f, station)) continue;
+      const d = Math.hypot(toWorld(STATIONS[station].cell[0]) - me.x, toWorld(STATIONS[station].cell[1]) - me.z);
+      if (d < pickD) {
+        pickD = d;
+        pick = station;
+      }
+    }
+    if (pick) return { kind: "station", station: pick };
   }
   for (const station of stations) {
     if (me.f === 0 || me.f === STREET_F) continue;

@@ -25,6 +25,8 @@ export interface ZombieActor {
   tx: number;
   tz: number;
   tyaw: number;
+  /** Reference-art crossed planes (not GLB). */
+  billboard?: boolean;
 }
 
 export interface ZombieMats {

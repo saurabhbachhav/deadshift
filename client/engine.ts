@@ -19,6 +19,7 @@ import type { ZombieActor } from "./zombieMesh";
 import {
   animateMate,
   animateZombieCharacter,
+  applyZombieVisualState,
   buildLocalBody,
   buildMate as buildMateModel,
   buildZombieCharacter,
@@ -31,6 +32,7 @@ import { HauntFx, addBloodDecal } from "./hauntFx";
 import { SecurityGuide } from "./securityGuide";
 import { GfxPost, type GfxQuality } from "./postprocess";
 import { PLAYER_COLORS, type Hud } from "./hudTypes";
+import { faceBillboardToCamera, isBillboardHeadHit } from "./zombieBillboard";
 
 const WALK = 5;
 const BASE_SPRINT = 7.5;
@@ -315,7 +317,13 @@ export class Game {
       id,
     );
     this.addShadow(actor.group);
-    actor.group.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true; });
+    actor.group.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.castShadow = true;
+        o.frustumCulled = false;
+      }
+    });
+    actor.group.frustumCulled = false;
     this.scene.add(actor.group);
     return actor;
   }
@@ -415,6 +423,11 @@ export class Game {
     const fog = this.scene.fog as THREE.FogExp2;
     const tintF = f >= 0 ? f : 0;
     fog.color.set(day ? 0x8a9aaa : DARK).lerp(new THREE.Color(f === STREET_F ? 0x6b8f71 : FLOOR_TINTS[tintF] ?? FLOOR_TINTS[0]), day ? 0.35 : 0.2);
+    if (this.snap) {
+      const day = this.snap.timeOfDay === "day";
+      const base = (day ? 0.011 : BASE_FOG) * this.twist.fog;
+      fog.density = f === STREET_F ? base * 0.72 : base;
+    }
     if (this.playing && prev !== f) {
       const name = f === STREET_F ? "Connaught Courtyard" : (this.roomSkins[f]?.name ?? COMPANIES[f]?.name ?? "this zone");
       const locale = this.snap?.locale === "hi" ? "hi" : "en";
@@ -603,6 +616,11 @@ export class Game {
         addBloodDecal(this.scene, p.x, p.z, this.bloodDecals);
       }
     });
+    for (const z of s.zombies) {
+      if (z.f !== this.f) continue;
+      const a = this.zombies.get(z.id);
+      if (a) applyZombieVisualState(a.group, z.state, z.kind);
+    }
     const others = s.players.filter((p) => p.id !== this.myId && p.f === this.f);
     const color = (id: string) => PLAYER_COLORS[s.players.findIndex((p) => p.id === id) % PLAYER_COLORS.length];
     this.sync(this.mates, others, (p) => this.buildMate(p.name, color(p.id)), (a) => this.removeActor(a));
@@ -765,7 +783,9 @@ export class Game {
       const hit = ray.intersectObjects(targets, true)[0];
       this.fx.tracer(muzzle, hit?.point ?? this.camera.position.clone().addScaledVector(dir, w.range));
       if (!hit) continue;
-      const { zombie, head } = hit.object.userData;
+      const zombie = hit.object.userData.zombie as number | undefined;
+      let head = !!hit.object.userData.head;
+      if (hit.object.userData.billboardPlane) head = isBillboardHeadHit(hit.object, hit.point);
       if (zombie === undefined) this.fx.burst(hit.point, 0xc9b48a, 4, 1.6);
       else {
         hits.push({ id: zombie, head });
@@ -809,7 +829,8 @@ export class Game {
     this.haunt.update(now, this.camera.position, this.f, this.playing);
     if (now - this.lastSend > 50) {
       this.lastSend = now;
-      this.send({ t: "move", f: this.f, x: this.x, z: this.z, yaw: this.yaw });
+      const sprinting = (this.keys.has("KeyW") || this.keys.has("KeyS") || this.keys.has("KeyA") || this.keys.has("KeyD")) && this.keys.has("ShiftLeft");
+      this.send({ t: "move", f: this.f, x: this.x, z: this.z, yaw: this.yaw, sprint: sprinting });
     }
     const nearZ = (this.snap?.zombies ?? []).filter((z) => z.f === this.f && Math.hypot(z.x - this.x, z.z - this.z) < 22).length;
     const hpStress = this.me?.status === "up" ? (MAX_HP - this.me.hp) / MAX_HP : 0.5;
@@ -951,9 +972,13 @@ export class Game {
       const moving = Math.hypot(a.tx - p.x, a.tz - p.z) > 0.03;
       p.x += (a.tx - p.x) * ease;
       p.z += (a.tz - p.z) * ease;
-      const turn = a.tyaw - a.group.rotation.y;
-      a.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
-      animateZombieCharacter(a, moving, now, dt);
+      if (a.billboard) faceBillboardToCamera(a.group, this.camera.position.x, this.camera.position.z);
+      else {
+        const turn = a.tyaw - a.group.rotation.y;
+        a.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
+      }
+      const st = this.snap?.zombies.find((z) => z.id === a.id)?.state ?? "hunt";
+      animateZombieCharacter(a, moving, now, dt, st);
     }
     for (const a of this.mates.values()) stepRemote(a);
 

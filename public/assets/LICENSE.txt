@@ -13,6 +13,11 @@ Deadshift — media licenses
 
 Replace with Quaternius/Kenney CC0 packs (same filenames) for strict CC0-only shipping — see public/models/README.md.
 
+Textures (public/textures/)
+----------------------------
+- zombie-office-ghost.jpg — AI-generated reference art created for this project (Deadshift zombie billboard look).
+  Not third-party stock; treat as project-specific concept art for in-game use.
+
 Audio (public/audio/)
 -----------------------
 No sample files are bundled. All in-game SFX are synthesized in code unless

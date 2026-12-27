@@ -139,7 +139,7 @@ test("zombies climb the stairs after players, and everyone down ends the run", (
   room.handle("a", { t: "start" });
   for (const p of room.players.values()) p.f = 2;
   room.zombies.clear();
-  room["addZombie"]("intern", 0, STATIONS.exit.cell);
+  room["addZombie"]("intern", 0, STATIONS.exit.cell, "hunt");
   const z = [...room.zombies.values()][0];
   run(60, () => {
     for (const p of room.players.values()) p.hp = 100;
@@ -176,6 +176,9 @@ test("bullets only hit zombies on the same floor and use up rounds", () => {
   const { room, advance } = setup(["a"]);
   room.handle("a", { t: "start" });
   const a = room.players.get("a")!;
+  if (![...room.zombies.values()].some((o) => o.f === 1)) {
+    room["addZombie"]("intern", 1, SPOTS[1][0], "dormant");
+  }
   const z = [...room.zombies.values()].find((o) => o.f === 1)!;
   [a.x, a.z] = [z.x, z.z];
   const fire = () => {
@@ -188,6 +191,15 @@ test("bullets only hit zombies on the same floor and use up rounds", () => {
   for (let i = 0; i < 4; i++) fire();
   assert.equal(a.kills, 1);
   assert.equal(a.mags.pistol, 4);
+});
+
+test("match uses a finite zombie pool in snapshots", () => {
+  const { room, inbox } = setup(["a", "b"]);
+  room.handle("a", { t: "start" });
+  room.sendSnapshot();
+  const snap = inbox.filter((m) => m.t === "snap").at(-1) as { zombiesTotal: number; zombiesAlive: number };
+  assert.equal(snap.zombiesTotal, 15);
+  assert.ok(snap.zombiesAlive > 0 && snap.zombiesAlive <= 7);
 });
 
 test("teleporting and moves from the wrong floor are rejected", () => {

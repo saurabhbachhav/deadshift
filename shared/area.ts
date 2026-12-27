@@ -2,7 +2,8 @@
  * The real place the game is set in. To move it, edit this and run `npm run map`,
  * which downloads that area's buildings and roads from OpenStreetMap into area-data.json.
  */
-export const AREA = { name: "Connaught Place, New Delhi", lat: 28.6328, lon: 77.2197, radius: 230 };
+/** Metres from centre — ~1.75× former 230 m radius for a wider street playable zone. */
+export const AREA = { name: "Connaught Place, New Delhi", lat: 28.6328, lon: 77.2197, radius: 400 };
 
 export type Point = [number, number];
 

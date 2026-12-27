@@ -98,7 +98,10 @@ const TALL = "#WGSVAMKZ";
 
 export const CORE = { x0: 19, z0: 12, x1: 26, z1: 16 };
 export const STREET_F = -1;
-export type Station = "up" | "down" | "lift" | "exit" | "fuse" | "street" | "enter";
+export type Station =
+  | "up" | "down" | "lift" | "exit" | "fuse"
+  | "street" | "streetWest" | "streetEast"
+  | "enter" | "enterWest" | "enterEast";
 export type Cell = [number, number];
 
 /** The open cell nearest the wall when walking straight north or south from the middle. */
@@ -107,8 +110,42 @@ function edgeCell(x: number, step: 1 | -1): Cell {
   while (inside(x + 0.5, z + step + 0.5)) z += step;
   return [x, z];
 }
-/** Where you stand to use each thing, and which way you face when you arrive there. */
+
+/** First cell just outside the shell along a horizontal face. */
+function outerCell(x: number, z: number, dx: -1 | 1): Cell {
+  let cx = x;
+  while (inside(cx + 0.5, z + 0.5)) cx += dx;
+  return [cx, z];
+}
+
+/** Lobby cell one metre inside from an outer courtyard door. */
+function lobbyFromCourtyard([cx, cz]: Cell, dx: -1 | 1): Cell {
+  return [cx - dx, cz];
+}
+
+/** The open cell nearest the wall when walking straight north or south from the middle. */
 const EXIT_CELL = edgeCell(23, 1);
+
+const EXTRA_STREET: Partial<Record<Station, { cell: Cell; yaw: number }>> = (() => {
+  const out: Partial<Record<Station, { cell: Cell; yaw: number }>> = {};
+  const zMid = 14;
+  const westOut = outerCell(CORE.x0, zMid, -1);
+  if (westOut) {
+    out.streetWest = { cell: lobbyFromCourtyard(westOut, -1), yaw: -Math.PI / 2 };
+    out.enterWest = { cell: westOut, yaw: Math.PI / 2 };
+  }
+  const eastOut = outerCell(CORE.x1 + 1, zMid, 1);
+  if (eastOut) {
+    out.streetEast = { cell: lobbyFromCourtyard(eastOut, 1), yaw: Math.PI / 2 };
+    out.enterEast = { cell: eastOut, yaw: -Math.PI / 2 };
+  }
+  return out;
+})();
+
+/** Extra street exits (west/east lobby doors) when the footprint allows. */
+export const EXTRA_STREET_STATIONS = Object.keys(EXTRA_STREET) as Station[];
+
+/** Where you stand to use each thing, and which way you face when you arrive there. */
 export const STATIONS: Record<Station, { cell: Cell; yaw: number }> = {
   up: { cell: [CORE.x0 - 1, 14], yaw: Math.PI / 2 },
   down: { cell: [CORE.x1 + 1, 14], yaw: -Math.PI / 2 },
@@ -117,10 +154,30 @@ export const STATIONS: Record<Station, { cell: Cell; yaw: number }> = {
   fuse: { cell: edgeCell(23, -1), yaw: Math.PI },
   /** Lobby — step into the courtyard (Connaught-style streets). */
   street: { cell: [EXIT_CELL[0], EXIT_CELL[1] - 1], yaw: 0 },
+  streetWest: EXTRA_STREET.streetWest ?? { cell: [0, 0], yaw: 0 },
+  streetEast: EXTRA_STREET.streetEast ?? { cell: [0, 0], yaw: 0 },
   /** Courtyard — re-enter the building lobby. */
   enter: { cell: [EXIT_CELL[0], EXIT_CELL[1] + 1], yaw: Math.PI },
+  enterWest: EXTRA_STREET.enterWest ?? { cell: [0, 0], yaw: 0 },
+  enterEast: EXTRA_STREET.enterEast ?? { cell: [0, 0], yaw: 0 },
 };
+
+export const STREET_TO_ENTER: Partial<Record<Station, Station>> = {
+  street: "enter",
+  streetWest: "enterWest",
+  streetEast: "enterEast",
+  enter: "street",
+  enterWest: "streetWest",
+  enterEast: "streetEast",
+};
+
+export const LOBBY_STREET_EXITS: Station[] = ["street", "streetWest", "streetEast"].filter(
+  (s) => hasStation(0, s as Station),
+) as Station[];
+
 export function hasStation(f: number, s: Station) {
+  if (s === "streetWest" || s === "streetEast") return f === 0 && !!EXTRA_STREET[s];
+  if (s === "enterWest" || s === "enterEast") return f === STREET_F && !!EXTRA_STREET[s];
   if (s === "street" || s === "enter") return f === (s === "street" ? 0 : STREET_F);
   if (s === "up") return f >= 0 && f < TOP;
   if (s === "down") return f > 0;
@@ -160,14 +217,22 @@ export function streetWalkable(cx: number, cz: number): boolean {
   const pz = cz + 0.5;
   for (const r of STREETS) {
     for (let i = 1; i < r.line.length; i++) {
-      if (distToSeg(px, pz, r.line[i - 1], r.line[i]) < r.width / 2 + 1.4) return true;
+      if (distToSeg(px, pz, r.line[i - 1], r.line[i]) < r.width / 2 + STREET_ROAD_PAD) return true;
     }
   }
   if (inPark(px, pz)) return true;
-  const [ex, ez] = STATIONS.enter.cell;
-  if (Math.hypot(px - toWorld(ex), pz - toWorld(ez)) < 16) return true;
+  for (const door of ["enter", "enterWest", "enterEast"] as Station[]) {
+    if (!EXTRA_STREET[door] && door !== "enter") continue;
+    const [ex, ez] = STATIONS[door].cell;
+    if (Math.hypot(px - toWorld(ex), pz - toWorld(ez)) < STREET_DOOR_PAD) return true;
+  }
   return false;
 }
+
+/** Half-width padding added to OSM roads for walkable pavement (metres). */
+export const STREET_ROAD_PAD = 2.15;
+/** Soft walkable disk around each courtyard door (metres). */
+export const STREET_DOOR_PAD = 30;
 
 class Plan {
   cells: string[][];

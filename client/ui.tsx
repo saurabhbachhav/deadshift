@@ -391,16 +391,23 @@ function prompt(snap: Snapshot, me: PlayerSnap, use: NonNullable<Hud["use"]>): {
         ? { key: true, text: "E — Building exit (squad ready — niklo!)" }
         : { key: false, text: "Exit — poori squad lobby door pe bulao" };
     case "street":
-      return { key: true, text: "E — Bahar courtyard (optional loot)" };
+    case "streetWest":
+    case "streetEast":
+      return { key: true, text: "E — Street / Courtyard" };
     case "enter":
-      return { key: true, text: "E — Building ke andar (lobby)" };
+    case "enterWest":
+    case "enterEast":
+      return { key: true, text: "E — Back inside (lobby)" };
   }
 }
 
 function nearLobbyDoors(me: { x: number; z: number }) {
-  const ds = Math.hypot(me.x - toWorld(STATIONS.street.cell[0]), me.z - toWorld(STATIONS.street.cell[1]));
+  const LOBBY_STREET = ["street", "streetWest", "streetEast"] as const;
+  const street = LOBBY_STREET.some((s) =>
+    Math.hypot(me.x - toWorld(STATIONS[s].cell[0]), me.z - toWorld(STATIONS[s].cell[1])) < 3.4,
+  );
   const de = Math.hypot(me.x - toWorld(STATIONS.exit.cell[0]), me.z - toWorld(STATIONS.exit.cell[1]));
-  return { street: ds < 3.4, exit: de < 3.4 };
+  return { street, exit: de < 3.4 };
 }
 
 export function MatchStartOverlay({ snap, dismissed, onDismiss }: {
@@ -690,6 +697,10 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine, personalBg
             <li key={i} className={i < outbreak ? "lit" : ""} aria-hidden="true" />
           ))}
         </ol>
+        <p className="zombie-counter">
+          {t(loc, "zombiesLeft")}: <b>{snap.zombiesAlive ?? 0}</b>
+          <span className="zombie-pool"> / {snap.zombiesTotal ?? 0}</span>
+        </p>
       </div>
 
       {hud.thirdPerson && !hud.aiming && (
@@ -701,7 +712,7 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine, personalBg
           <p>{tip.key && <kbd>E</kbd>} {tip.text}</p>
           {me.f === 0 && doors.street && doors.exit && hud.use?.kind === "station" && (
             <p className="door-hint">
-              {doors.street && <span><kbd>E</kbd> Bahar courtyard (loot)</span>}
+              {doors.street && <span><kbd>E</kbd> Street / Courtyard</span>}
               {doors.exit && (
                 <span>
                   <kbd>E</kbd> Exit {snap.power ? (squadAtExit(snap.players) ? "— niklo!" : "— squad bulao") : "— power chahiye"}

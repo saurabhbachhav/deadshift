@@ -30,10 +30,20 @@ export function drawMinimap(
   const oz = (h - MAP_H * scale) / 2;
 
   const step = f === STREET_F ? 2 : 1;
+  if (f === STREET_F) {
+    for (let cz = 0; cz < MAP_H; cz += step) {
+      for (let cx = 0; cx < MAP_W; cx += step) {
+        if (solid(0, cx, cz)) {
+          ctx.fillStyle = "rgba(28, 32, 42, 0.95)";
+          ctx.fillRect(ox + cx * scale, oz + cz * scale, scale * step + 0.5, scale * step + 0.5);
+        }
+      }
+    }
+  }
   for (let cz = 0; cz < MAP_H; cz += step) {
     for (let cx = 0; cx < MAP_W; cx += step) {
       if (solid(f, cx, cz)) continue;
-      ctx.fillStyle = f === STREET_F ? "rgba(55, 75, 55, 0.9)" : "rgba(42, 48, 58, 0.95)";
+      ctx.fillStyle = f === STREET_F ? "rgba(55, 95, 62, 0.92)" : "rgba(42, 48, 58, 0.95)";
       ctx.fillRect(ox + cx * scale, oz + cz * scale, scale * step + 0.5, scale * step + 0.5);
     }
   }
@@ -66,7 +76,7 @@ export function drawMinimap(
 
   ctx.fillStyle = "rgba(255,255,255,0.55)";
   ctx.font = "9px 'Share Tech Mono', monospace";
-  ctx.fillText(f === STREET_F ? "COURTYARD" : `F${f + 1}`, 8, 12);
+  ctx.fillText(f === STREET_F ? "OUTDOOR" : `F${f + 1}`, 8, 12);
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {

@@ -28,6 +28,7 @@ const S = {
   playersNeed: { hi: "1–6 players. Laptop + keyboard + mouse.", en: "1–6 players. Laptop with keyboard and mouse." },
   language: { hi: "Bhasha / Language", en: "Language" },
   outbreakLevel: { hi: "OUTBREAK LEVEL", en: "OUTBREAK LEVEL" },
+  zombiesLeft: { hi: "Zombies bache", en: "Zombies left" },
   health: { hi: "SEHAT", en: "HEALTH" },
   armourStyle: { hi: "COVER", en: "COVER" },
   minimap: { hi: "MAP", en: "MAP" },

@@ -479,6 +479,18 @@ function buildFloor(f: number, s: Stock, skin: RoomSkin, nameOf: (floor: number)
     plane(s.exit, 2, 2.4, toWorld(x), 1.2, z + 0.98, Math.PI);
     plane(text("WAY OUT", "#0b3a22", "#8dffb9"), 1.8, 0.4, toWorld(x), 2.68, z + 0.97, Math.PI);
   }
+  if (f === 0) {
+    const courtyardDoor = (station: Station) => {
+      if (!hasStation(0, station)) return;
+      const [x, z] = STATIONS[station].cell;
+      const wx = toWorld(x);
+      const wz = toWorld(z);
+      plane(text("STREET / COURTYARD", "#153628", "#b8ffd8"), 2.6, 0.38, wx, 2.55, wz, station === "streetWest" ? Math.PI / 2 : station === "streetEast" ? -Math.PI / 2 : Math.PI);
+    };
+    courtyardDoor("street");
+    courtyardDoor("streetWest");
+    courtyardDoor("streetEast");
+  }
   if (hasStation(f, "fuse")) {
     const [x, z] = STATIONS.fuse.cell;
     plane(s.fuse, 1.5, 1.7, toWorld(x), 1.35, z + 0.02, 0);
@@ -518,9 +530,21 @@ function buildStreetLevel(stock: ReturnType<typeof makeStock>): Level {
   };
   const sign = (words: string, bg: string, fg: string) =>
     new THREE.MeshBasicMaterial({ map: label(words, bg, fg) });
-  plane(sign("BUILDING — ANDAR JAO", "#1b3a22", "#b9ffd0"), 3.2, 0.55, toWorld(ex), 2.35, ez + 1.1);
-  plane(sign("COURTYARD — OSM STREETS", "#1a1c24", "#d6dce8"), 4.2, 0.5, toWorld(ex), 3.1, ez + 4, Math.PI);
-  const signs = [new THREE.Vector3(toWorld(ex), 2.5, ez + 1)];
+  const doorSign = (station: "enter" | "enterWest" | "enterEast", flip = 0) => {
+    if (!hasStation(STREET_F, station)) return;
+    const [dx, dz] = STATIONS[station].cell;
+    plane(sign("LOBBY — E to re-enter", "#1b3a22", "#b9ffd0"), 3.1, 0.52, toWorld(dx), 2.35, dz + 1.1, flip);
+  };
+  doorSign("enter");
+  doorSign("enterWest", Math.PI / 2);
+  doorSign("enterEast", -Math.PI / 2);
+  plane(sign("OSM STREETS & PARK — walk freely", "#1a1c24", "#d6dce8"), 4.6, 0.5, toWorld(ex), 3.1, ez + 4, Math.PI);
+  const signs = (["enter", "enterWest", "enterEast"] as const)
+    .filter((s) => hasStation(STREET_F, s))
+    .map((s) => {
+      const [dx, dz] = STATIONS[s].cell;
+      return new THREE.Vector3(toWorld(dx), 2.5, dz + 1);
+    });
   return { group, solids, lamps: [], signs, strips: [] };
 }
 
@@ -534,7 +558,7 @@ export function buildWorld(scene: THREE.Scene, skinOf: (f: number) => RoomSkin):
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.near = 8;
   sun.shadow.camera.far = 140;
-  const shadowSpan = 42;
+  const shadowSpan = 58;
   sun.shadow.camera.left = -shadowSpan;
   sun.shadow.camera.right = shadowSpan;
   sun.shadow.camera.top = shadowSpan;
