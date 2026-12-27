@@ -4,7 +4,7 @@ import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { speakUiHint } from "./clickVoice";
 import {
   BLEED_SECONDS, CARDS, COMPANIES, FLOORS, MATCH_SECONDS, MAX_HP, MAX_PLAYERS, PlayerSnap, Result, Snapshot, STREET_F, STATIONS, WEAPONS,
-  ZombieKind, squadAtExit, toWorld,
+  WeaponId, ZombieKind, squadAtExit, toWorld,
 } from "../shared/game";
 import {
   LOBBY_MISSION_INTRO,
@@ -331,7 +331,7 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
             <h2>Controls</h2>
             <dl className="controls">
               {controlRows(loc).slice(0, 6).map(([key], i) => (
-                <div key={`${key}-${i}`}><dt><kbd>{key}</kbd></dt><dd>{i === 2 ? t(loc, "cameraTpp") : i === 0 ? "Move" : i === 1 ? "Run" : i === 3 ? "Look / shoot" : i === 4 ? "Interact" : "Reload"}</dd></div>
+                <div key={`${key}-${i}`}><dt><kbd>{key}</kbd></dt><dd>{i === 2 ? t(loc, "cameraToggle") : i === 0 ? "Move" : i === 1 ? "Run" : i === 3 ? "Look / shoot" : i === 4 ? "Interact" : "Reload"}</dd></div>
               ))}
             </dl>
             <p className="note subtle">{t(loc, "controlsHint")}</p>
@@ -458,6 +458,21 @@ export function MatchStartOverlay({ snap, dismissed, onDismiss }: {
         </button>
       </div>
     </div>
+  );
+}
+
+const GUN_PATHS: Record<WeaponId, string> = {
+  rifle: "M1 8L12 9L14 7H40V5H44V7H62V9H44V10H35L37 19L33 20L30 11H25L23 16H19L21 11H13L2 14Z",
+  smg: "M6 9L14 8L16 6H44V8H54V10H44V11H31L32 20H27L26 11H22L20 17H16L18 11H14L6 12Z",
+  shotgun: "M1 9H14L16 7H62V10H48V12H34V10H24L22 15H18L19 11H14L2 15Z",
+  pistol: "M18 6H46V11H30L28 12L30 20H24L22 12H18Z",
+};
+
+function GunIcon({ weapon }: { weapon: WeaponId }) {
+  return (
+    <svg className="gun-icon" viewBox="0 0 64 22" aria-hidden="true">
+      <path d={GUN_PATHS[weapon]} />
+    </svg>
   );
 }
 
@@ -740,22 +755,26 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine, personalBg
         </div>
       )}
 
-      <div className={`gta-vitals ${low ? "low" : ""}`}>
-        <div className="gta-bar-block">
-          <span className="gta-stat-label">{t(loc, "health")}</span>
-          <span className="gta-bar health"><i style={{ transform: `scaleX(${me.hp / MAX_HP})` }} /></span>
+      <div className={`loadout${low ? " low" : ""}`}>
+        <div className="loadout-health">
+          <span>{t(loc, "health")}</span>
+          <span className="loadout-hp"><i style={{ transform: `scaleX(${cover})` }} /></span>
         </div>
-        <div className="gta-bar-block">
-          <span className="gta-stat-label">{t(loc, "armourStyle")}</span>
-          <span className="gta-bar cover"><i style={{ transform: `scaleX(${cover})` }} /></span>
+        <div className="loadout-slots">
+          {([me.gun, "pistol"] as (WeaponId | null)[]).filter((w) => w !== me.weapon).map((w, i) => (
+            <div key={w ?? `empty${i}`} className={`loadout-slot${w ? "" : " empty"}`} title={w ? WEAPONS[w].name : undefined}>
+              {w && <GunIcon weapon={w} />}
+            </div>
+          ))}
+          <div className="loadout-slot active">
+            <GunIcon weapon={me.weapon} />
+            <p className="loadout-ammo">
+              <b>{hud.reloading ? "··" : hud.ammo}</b>
+              <span>/{me.weapon === "pistol" ? "∞" : me.ammo}</span>
+            </p>
+            <small>{hud.reloading ? "Reloading" : hud.ammo === 0 ? "Press R to reload" : gun.name}</small>
+          </div>
         </div>
-      </div>
-      <div className="arsenal">
-        <p className="ammo">
-          <span className="number">{hud.reloading ? "··" : hud.ammo}</span>
-          <span>/ {me.weapon === "pistol" ? "∞" : me.ammo}</span>
-        </p>
-        <p className="gun-name">{hud.reloading ? "Reloading" : hud.ammo === 0 ? "Press R to reload" : gun.name}</p>
       </div>
     </div>
   );

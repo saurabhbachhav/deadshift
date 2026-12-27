@@ -35,9 +35,10 @@ const S = {
   currentStep: { hi: "ABHI KARO", en: "CURRENT STEP" },
   cameraTpp: { hi: "Peeche ka view (GTA style)", en: "Over-shoulder view (GTA style)" },
   cameraFps: { hi: "Aankhon ka view — V dabao", en: "First-person — press V" },
+  cameraToggle: { hi: "Aankhon ka view / peeche ka view", en: "First / third person" },
   controlsHint: {
-    hi: "WASD chalo · Shift daudo · V view · LMB goli · RMB aim · E sab · R reload",
-    en: "WASD move · Shift sprint · V view · LMB shoot · RMB aim · E interact · R reload",
+    hi: "WASD chalo · Shift daudo · LMB goli · RMB red-dot aim · R reload · E sab · V peeche ka view",
+    en: "WASD move · Shift sprint · LMB shoot · RMB red-dot aim · R reload · E interact · V third person",
   },
   clickToPlay: { hi: "Khelne ke liye click karo", en: "Click to play" },
   gameKeepsRunning: { hi: "Yahan aate hi game chalti rahegi.", en: "The game keeps running while you're here." },
