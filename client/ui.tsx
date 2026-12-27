@@ -134,7 +134,7 @@ export function Home({ invite, error, busy, onJoin }: {
 // ---- Lobby ----
 
 const CONTROLS: [string, string][] = [
-  ["W A S D", "Move"], ["Shift", "Run"], ["Mouse", "Look and shoot"],
+  ["W A S D", "Move"], ["Shift", "Run"], ["V", "Third-person view"], ["Mouse", "Look and shoot"],
   ["V", "Third-person view (FPS when aiming)"],
   ["E", "Pick up, open, revive"], ["R", "Reload"], ["Esc", "Free the mouse"],
 ];
@@ -508,7 +508,7 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine }: {
 
       {elapsed < 14 && (
         <p className="hint">
-          <kbd>W A S D</kbd> move <kbd>Shift</kbd> run <kbd>LMB</kbd> shoot <kbd>RMB</kbd> aim <kbd>E</kbd> interact <kbd>R</kbd> reload
+          <kbd>W A S D</kbd> move <kbd>Shift</kbd> run <kbd>V</kbd> third person <kbd>LMB</kbd> shoot <kbd>RMB</kbd> aim <kbd>E</kbd> interact <kbd>R</kbd> reload
         </p>
       )}
 
