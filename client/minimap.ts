@@ -9,6 +9,7 @@ export function drawMinimap(
   canvas: HTMLCanvasElement | null,
   snap: Snapshot,
   me: PlayerSnap,
+  beacon?: { kind: "card" | "up" | "down" | "enter"; x: number; z: number },
 ) {
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
@@ -62,6 +63,25 @@ export function drawMinimap(
   for (const p of snap.players) {
     if (p.f !== f || p.id === me.id) continue;
     dot(p.x, p.z, "rgba(90, 180, 255, 0.9)", 2.2);
+  }
+
+  if (beacon) {
+    const bx = ox + beacon.x * scale;
+    const bz = oz + beacon.z * scale;
+    const pulse = 5 + Math.sin(performance.now() * 0.006) * 1.5;
+    ctx.strokeStyle = beacon.kind === "card" ? "#3ff3ff" : "#9ef0b0";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(bx, bz, pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    if (beacon.kind === "card") {
+      ctx.fillStyle = "#3ff3ff";
+      ctx.fillRect(bx - 3.5, bz - 2.5, 7, 5);
+      ctx.fillStyle = "#ffd23f";
+      ctx.fillRect(bx - 3.5, bz - 1.5, 7, 1.2);
+    } else {
+      dot(beacon.x, beacon.z, "#9ef0b0", 2.5);
+    }
   }
 
   dot(me.x, me.z, "#f4d03f", 3);

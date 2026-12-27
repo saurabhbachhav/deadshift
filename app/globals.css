@@ -440,6 +440,21 @@ tr.you { background: #ffffff0d; font-weight: 700; }
 .hint { left: 0; right: 0; bottom: 8.5rem; text-align: center; font-weight: 600; animation: hint 14s forwards; }
 .hint kbd { margin-left: .9rem; }
 .through { inset: 0; background: #000; animation: fade .8s ease-in forwards; }
+.beacon {
+  left: 50%; bottom: 9.5rem; transform: translateX(-50%); display: flex; align-items: center; gap: .55rem;
+  padding: .35rem .8rem; border-radius: 999px; background: #04121acc; font: 600 .95rem/1 var(--display);
+  letter-spacing: .04em; white-space: nowrap;
+}
+.beacon-arrow { display: inline-block; font-size: 1.35rem; transition: transform .1s linear; }
+.beacon--card { color: #3ff3ff; box-shadow: 0 0 0 2px #3ff3ff, 0 0 18px #3ff3ff88; }
+.beacon--card b { color: #ffd23f; }
+.beacon--path { color: #9ef0b0; box-shadow: 0 0 0 1px #9ef0b088; }
+.card-explain { margin: 0 auto .45rem; max-width: 30rem; font-size: .82rem; font-weight: 600; color: #3ff3ff; }
+.card-toast {
+  left: 50%; top: 30%; transform: translateX(-50%); padding: .5rem 1.1rem; border-radius: 8px; white-space: nowrap;
+  background: #04121ae6; color: #3ff3ff; box-shadow: 0 0 0 2px #ffd23f, 0 0 24px #3ff3ff99;
+  font-weight: 700; font-size: 1.15rem; animation: fade .6s ease-in 2.6s forwards;
+}
 .squad { left: 2rem; top: 7rem; width: 180px; display: grid; gap: .7rem; font-weight: 600; font-size: .92rem; }
 .squad span i { margin-right: .5rem; }
 .squad small { margin-left: .5rem; color: var(--dim); font-weight: 400; }

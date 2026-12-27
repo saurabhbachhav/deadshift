@@ -15,8 +15,8 @@ const S = {
   gameTitle: { hi: "Deadshift", en: "Deadshift" },
   tagline: { hi: "Co-op office horror — 10 minute mein niklo", en: "Co-op office horror — escape in 10 minutes" },
   homeBlurb: {
-    hi: "Random horror zones. Tokens, power, seedhi ya lift. Optional courtyard loot. Saath mein bahar niklo.",
-    en: "Random horror zones. Tokens, power, stairs or lift. Optional courtyard. Escape together.",
+    hi: "Random horror zones. Access Cards, power, seedhi ya lift. Optional courtyard loot. Saath mein bahar niklo.",
+    en: "Random horror zones. Access Cards, power, stairs or lift. Optional courtyard. Escape together.",
   },
   signIn: { hi: "Visitor sign-in", en: "Visitor sign-in" },
   yourName: { hi: "Tumhara naam", en: "Your name" },

@@ -42,12 +42,12 @@ export const MISSION_STEPS: readonly MissionStep[] = [
   {
     step: 2,
     icon: "🔑",
-    titleHi: "Har zone ka token",
-    titleEn: "Access tokens",
-    detailHi: "Seedhi se har horror zone me jao — har floor pe access token uthao.",
-    detailEn: "Take the stairs through each zone — grab every access token.",
-    activeHi: "Seedhi pakdo. Har zone me ek access token — core ke paas SEEDHI.",
-    activeEn: "Take the stairs. One access token per zone — follow SEEDHI on the left core.",
+    titleHi: "Har floor ka Access Card",
+    titleEn: "Access Cards (keycards)",
+    detailHi: "Seedhi se har floor pe jao — chamakta neela keycard uthao. Arrow raasta dikhata hai.",
+    detailEn: "Take the stairs to each floor — grab the glowing blue keycard. The arrow shows the way.",
+    activeHi: "Arrow follow karo — har floor pe ek Access Card. Mil gaya to SEEDHI se upar.",
+    activeEn: "Follow the arrow to this floor's Access Card, then take the stairs (SEEDHI) up.",
   },
   {
     step: 3,
@@ -81,6 +81,11 @@ export const MISSION_STEPS: readonly MissionStep[] = [
   },
 ];
 
+export const ACCESS_CARD_EXPLAIN = {
+  hi: "Access Card = chamakta neela keycard, roshni ke khambe ke saath. Har floor pe ek. Uthao to aage ka floor/exit khulega.",
+  en: "Access Card = glowing blue keycard with a light beam. One per floor. Grab it to unlock the next floor/exit.",
+};
+
 export const LOBBY_MISSION_INTRO = {
   headingHi: "10 minute — kya karna hai",
   headingEn: "10-minute mission",
@@ -93,8 +98,8 @@ export const MATCH_START_OVERLAY = {
   titleEn: "What to do",
   dismissHi: "Samajh gaya — khelna shuru",
   dismissEn: "Got it — let's play",
-  bulletsHi: MISSION_STEPS.map((s) => `${s.step}. ${s.titleHi} — ${s.detailHi}`),
-  bulletsEn: MISSION_STEPS.map((s) => `${s.step}. ${s.titleEn} — ${s.detailEn}`),
+  bulletsHi: [...MISSION_STEPS.map((s) => `${s.step}. ${s.titleHi} — ${s.detailHi}`), `🔑 ${ACCESS_CARD_EXPLAIN.hi}`],
+  bulletsEn: [...MISSION_STEPS.map((s) => `${s.step}. ${s.titleEn} — ${s.detailEn}`), `🔑 ${ACCESS_CARD_EXPLAIN.en}`],
 };
 
 /** Optional step 1 done if skipped (any token/progress) or player chose courtyard. */
@@ -157,7 +162,7 @@ export function missionHudLineEn(snap: MissionProgress, rooms?: RoomSkin[], visi
   if (current === 3) return step.activeEn.replace("Helix", helix.split(" ")[0] ?? "Helix");
   if (current === 2) {
     const left = CARDS - snap.cards.length;
-    return left > 0 ? `${step.activeEn} (${left} rooms left)` : step.activeEn;
+    return left > 0 ? `${step.activeEn} (${left} left)` : step.activeEn;
   }
   return step.activeEn;
 }
@@ -195,7 +200,7 @@ export function missionGuideLine(
     return { text: "E — bahar courtyard (optional). Ya seedhi se seedha zones.", whisper: true };
   }
   if (me.f === 0 && ctx.nearExit) {
-    if (!snap.power) return { text: "Exit abhi band. Pehle tokens, drive, power.", whisper: true };
+    if (!snap.power) return { text: "Exit abhi band. Pehle Access Cards, drive, power.", whisper: true };
     if (!squadAtExit(snap.players)) {
       return { text: "Exit yahan — poori squad door pe lao. Phir E.", whisper: true };
     }
@@ -231,7 +236,7 @@ export function missionGuideLineEn(
     return { text: "E — courtyard (optional). Or take the stairs straight to the zones.", whisper: true };
   }
   if (me.f === 0 && ctx.nearExit) {
-    if (!snap.power) return { text: "Exit locked. Get every token, the drive, then restore power.", whisper: true };
+    if (!snap.power) return { text: "Exit locked. Get every Access Card, the drive, then restore power.", whisper: true };
     if (!squadAtExit(snap.players)) {
       return { text: "Exit is here — bring the whole squad to the door, then press E.", whisper: true };
     }
@@ -258,8 +263,8 @@ export function missionGuideLineForLocale(
 }
 
 export const GUIDE_MATCH_START_MISSION: { text: string; textEn: string } = {
-  text: "Sun. Paanch kaam. Courtyard optional. Tokens. Helix drive. Power. Sab saath bahar. Das minute.",
-  textEn: "Five jobs. Optional courtyard. Tokens. Helix drive. Power on. Escape together. Ten minutes.",
+  text: "Sun. Paanch kaam. Courtyard optional. Access Cards. Helix drive. Power. Sab saath bahar. Das minute.",
+  textEn: "Five jobs. Optional courtyard. Access Cards. Helix drive. Power on. Escape together. Ten minutes.",
 };
 
 export function resultsMissionHi(result: Result | null, escaped: boolean): string {

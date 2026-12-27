@@ -1,12 +1,13 @@
 "use client";
 
-import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { speakUiHint } from "./clickVoice";
 import {
   BLEED_SECONDS, CARDS, COMPANIES, FLOORS, MATCH_SECONDS, MAX_HP, MAX_PLAYERS, PlayerSnap, Result, Snapshot, STREET_F, STATIONS, WEAPONS,
   WeaponId, ZombieKind, squadAtExit, toWorld,
 } from "../shared/game";
 import {
+  ACCESS_CARD_EXPLAIN,
   LOBBY_MISSION_INTRO,
   MATCH_START_OVERLAY,
   MISSION_STEPS,
@@ -365,7 +366,7 @@ function prompt(snap: Snapshot, me: PlayerSnap, use: NonNullable<Hud["use"]>): {
   }
   if (use.kind === "item") {
     const { kind, weapon } = use.item;
-    if (kind === "card") return { key: true, text: "Claim the access token" };
+    if (kind === "card") return { key: true, text: "Pick up Access Card" };
     if (kind === "drive") return { key: true, text: "Take the Helix drive" };
     if (kind === "gun" && weapon) return { key: true, text: `${me.gun ? "Swap for" : "Take"} the ${WEAPONS[weapon].name}` };
     return { key: true, text: "Use the medkit" };
@@ -517,15 +518,27 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine, personalBg
   const elapsed = MATCH_SECONDS - snap.timer;
   const doors = me.f === 0 ? nearLobbyDoors(me) : { street: false, exit: false };
   const minimapRef = useRef<HTMLCanvasElement>(null);
+  const beaconKind = hud.beaconKind;
+  const beacon = useMemo(
+    () => (beaconKind ? { kind: beaconKind, x: hud.beaconX, z: hud.beaconZ } : undefined),
+    [beaconKind, hud.beaconX, hud.beaconZ],
+  );
+  const beaconLabel = beaconKind === "card"
+    ? "🔑 ACCESS CARD"
+    : beaconKind === "enter"
+      ? (loc === "hi" ? "BUILDING ENTRANCE — andar jao" : "BUILDING ENTRANCE")
+      : beaconKind === "down"
+        ? "SEEDHI ↓ STAIRS DOWN"
+        : "SEEDHI ↑ STAIRS UP";
   useEffect(() => {
     let raf = 0;
     const tick = () => {
-      drawMinimap(minimapRef.current, snap, me);
+      drawMinimap(minimapRef.current, snap, me, beacon);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [snap, me]);
+  }, [snap, me, beacon]);
   const cover = me.status === "up" ? Math.min(1, me.hp / MAX_HP) : 0;
   const outbreak = hud.outbreakLevel ?? 0;
   return (
@@ -595,7 +608,7 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine, personalBg
           <strong>{zone(snap, me.f).name}</strong>
           <span className="zone-tag">{zone(snap, me.f).tagline}</span>
           {me.f === STREET_F && <span>Courtyard — zombies can spill outside</span>}
-          {me.f > 0 && <span>{snap.cards.includes(me.f) ? "Token secured here" : "Access token still hidden here"}</span>}
+          {me.f > 0 && <span>{snap.cards.includes(me.f) ? "Access Card secured here" : "Access Card still on this floor"}</span>}
           {me.f === 0 && <span>Lobby — E at door for courtyard</span>}
         </div>
       </div>
@@ -644,6 +657,7 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine, personalBg
           <span className="objective-icon" aria-hidden="true">◎</span>
           {objective(snap, visitedCourtyard, loc)}
         </p>
+        {mission.current === 2 && <p className="card-explain">🔑 {ACCESS_CARD_EXPLAIN[loc]}</p>}
         {checklistOpen && (
           <ol className="mission-steps-hud" aria-label="Mission steps">
             {MISSION_STEPS.map((s, i) => (
@@ -657,7 +671,7 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine, personalBg
         <ol aria-label="Rooms to clear" className="room-tokens checklist-hud">
           {Array.from({ length: FLOORS }, (_, f) => f > 0 && (
             <li key={zone(snap, f).name}
-              title={focusRoom === f ? `${zone(snap, f).name} — ${snap.cards.includes(f) ? "cleared" : "find token on this floor"}` : zone(snap, f).name}
+              title={focusRoom === f ? `${zone(snap, f).name} — ${snap.cards.includes(f) ? "cleared" : "find the Access Card on this floor"}` : zone(snap, f).name}
               className={[
                 snap.cards.includes(f) ? "got" : "pending",
                 f === nextFloor && nextFloor > 0 ? "next-hint" : "",
@@ -670,7 +684,7 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine, personalBg
                 const name = zone(snap, f).name;
                 const line = snap.cards.includes(f)
                   ? `${name} cleared.`
-                  : `Find the access token on ${name}. Take the stairs on the left core.`;
+                  : `Find the Access Card on ${name}. Take the stairs on the left core.`;
                 speakUiHint(line);
               }}
               onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFocusRoom(f); } }}
@@ -704,6 +718,18 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine, personalBg
       )}
 
       <canvas ref={minimapRef} className="minimap" width={132} height={132} aria-label={t(loc, "minimap")} />
+
+      {beaconKind && me.status === "up" && (
+        <div className={`beacon beacon--${beaconKind === "card" ? "card" : "path"}`} aria-live="off">
+          <span className="beacon-arrow" style={{ transform: `rotate(${hud.beaconAngle}deg)` }} aria-hidden="true">▲</span>
+          <span className="beacon-label">{beaconLabel} <b>{hud.beaconDist}m</b></span>
+        </div>
+      )}
+      {hud.cardToastAt > 0 && (
+        <p className="card-toast" key={`card${hud.cardToastAt}`} role="status">
+          🔑 Access Card secured ({hud.cardToastN}/{CARDS})
+        </p>
+      )}
 
       <div className="outbreak-meter" aria-live="polite">
         <span className="outbreak-label">{t(loc, "outbreakLevel")}</span>

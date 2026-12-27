@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import {
-  COMPANIES, ClientMsg, EYE, Item, MAX_HP, PLAYER_RADIUS, PlayerSnap, STARTS, ServerMsg, Snapshot, STREET_F, Use, WEAPONS,
+  CARDS, COMPANIES, ClientMsg, EYE, Item, MAX_HP, PLAYER_RADIUS, PlayerSnap, STARTS, ServerMsg, Snapshot, STATIONS, STREET_F, Use, WEAPONS,
   WeaponId, ZOMBIES, ZombieKind, findUse, slide, toWorld,
 } from "../shared/game";
 import { disposeAudio, duckAmbience, play, playScare, setAmbienceStress, startAmbience } from "./sound";
@@ -48,6 +48,8 @@ const TPP_DISTANCE = 3.5;
 const TPP_HEIGHT = 1.55;
 const TPP_COLLISION = 0.45;
 const BASE_FOV = 68;
+const KEYCARD_CYAN = "#3ff3ff";
+const KEYCARD_GOLD = "#ffd23f";
 
 const box = new THREE.BoxGeometry(1, 1, 1);
 function part(parent: THREE.Object3D, mat: THREE.Material, size: number[], pos: number[]) {
@@ -150,6 +152,7 @@ export class Game {
     this.hud = {
       ammo: this.mag, reloading: false, locked: false, hurtAt: 0, hitAt: 0, headshot: false, aiming: false, use: null, doorAt: 0,
       outbreakLevel: 0, thirdPerson: false,
+      beaconKind: null, beaconX: 0, beaconZ: 0, beaconDist: 0, beaconAngle: 0, cardToastAt: 0, cardToastN: 0,
     };
     this.camera.rotation.order = "YXZ";
     this.scene.fog = new THREE.FogExp2(DARK, 0.05);
@@ -259,9 +262,8 @@ export class Game {
   /** Things to pick up lie on the floor with a small glow, so a torch sweep finds them. */
   private buildPickup(item: Item) {
     const group = new THREE.Group();
-    const accent = COMPANIES[item.f].accent;
     const color: Record<Item["kind"], string> = {
-      gun: "#ffb04a", ammo: "#c9b458", medkit: "#ff6a5a", card: accent, drive: "#5ec8ff",
+      gun: "#ffb04a", ammo: "#c9b458", medkit: "#ff6a5a", card: KEYCARD_CYAN, drive: "#5ec8ff",
     };
     if (item.kind === "gun") buildPickupStapler(group, item.id);
     if (item.kind === "ammo") {
@@ -274,9 +276,21 @@ export class Game {
       part(group, this.mat(0xc22a1e), [0.08, 0.01, 0.24], [0, 0.206, 0]);
     }
     if (item.kind === "card") {
-      const card = part(group, this.halo(accent, false), [0.3, 0.02, 0.19], [0, 0.05, 0]);
-      card.rotation.y = item.id;
-      part(group, this.halo(accent, true), [0.05, 2.6, 0.05], [0, 1.3, 0]);
+      // Floats upright at chest height, unlit so it reads the same by day, night and through the post stack.
+      const card = new THREE.Group();
+      card.position.y = 1.05;
+      part(card, this.halo(KEYCARD_CYAN, false), [0.42, 0.27, 0.025], [0, 0, 0]);
+      part(card, this.halo(KEYCARD_GOLD, false), [0.43, 0.06, 0.03], [0, 0.07, 0]);
+      part(card, this.halo(KEYCARD_GOLD, false), [0.09, 0.07, 0.035], [-0.12, -0.05, 0]);
+      group.add(card);
+      group.userData.keycard = card;
+      const beam = part(group, this.halo(KEYCARD_CYAN, true), [0.35, 3.4, 0.35], [0, 1.7, 0]);
+      beam.raycast = () => {};
+      const core = part(group, this.halo(KEYCARD_GOLD, true), [0.08, 3.4, 0.08], [0, 1.7, 0]);
+      core.raycast = () => {};
+      const light = new THREE.PointLight(KEYCARD_CYAN, 6, 7, 1.6);
+      light.position.y = 1.2;
+      group.add(light);
     }
     if (item.kind === "drive") {
       part(group, this.mat(0x1a1028), [0.22, 0.06, 0.34], [0, 0.08, 0]);
@@ -284,7 +298,7 @@ export class Game {
     }
     const glow = new THREE.Mesh(this.haloGeo, this.halo(color[item.kind], true));
     glow.position.y = 0.025;
-    glow.scale.setScalar(item.kind === "card" ? 1.7 : 1);
+    glow.scale.setScalar(item.kind === "card" ? 2.4 : 1);
     group.add(glow);
     group.position.set(item.x, 0, item.z);
     this.scene.add(group);
@@ -376,8 +390,10 @@ export class Game {
         this.syncPickups();
         break;
       case "took":
-        if (m.kind === "card") play("card");
-        else if (m.id === this.myId) {
+        if (m.kind === "card") {
+          play("card");
+          this.setHud({ cardToastAt: performance.now(), cardToastN: new Set([...(this.snap?.cards ?? []), m.f]).size });
+        } else if (m.id === this.myId) {
           if (m.kind === "medkit") play("medkit");
           else if (m.kind === "ammo") play("ammo");
           else if (m.kind === "gun") play("gunPickup");
@@ -816,6 +832,8 @@ export class Game {
     this.movePlayer(dt);
     if (this.firing && WEAPONS[this.weapon].auto) this.tryShoot();
     this.updateUse();
+    this.spinKeycards(now);
+    this.updateBeacon();
     this.placeCamera(now);
     this.animate(dt, now);
     this.fx.update(dt, now);
@@ -941,6 +959,51 @@ export class Game {
     if (key === this.useKey) return;
     this.useKey = key;
     this.setHud({ use });
+  }
+
+  private spinKeycards(now: number) {
+    for (const g of this.pickups.values()) {
+      const card = g.userData.keycard as THREE.Group | undefined;
+      if (!card) continue;
+      card.rotation.y = now * 0.0018;
+      card.position.y = 1.05 + Math.sin(now * 0.003) * 0.12;
+    }
+  }
+
+  /** Points at this floor's Access Card when the client knows where it is; otherwise at the way onward. */
+  private updateBeacon() {
+    const snap = this.snap;
+    const me = this.me;
+    const off = { beaconKind: null, beaconX: 0, beaconZ: 0, beaconDist: 0, beaconAngle: 0 } as const;
+    if (!snap || !me || !this.playing || me.status !== "up") return this.setHud(off);
+    const card = this.items.find((i) => i.kind === "card" && i.f === this.f && !snap.cards.includes(i.f));
+    let kind: Hud["beaconKind"] = null;
+    let tx = 0;
+    let tz = 0;
+    if (card) {
+      kind = "card";
+      tx = card.x;
+      tz = card.z;
+    } else if (snap.cards.length < CARDS) {
+      const pending = Array.from({ length: CARDS }, (_, i) => i + 1).filter((f) => !snap.cards.includes(f));
+      kind = this.f === STREET_F ? "enter" : pending.some((f) => f > this.f) ? "up" : "down";
+      const [cx, cz] = STATIONS[kind].cell;
+      tx = toWorld(cx);
+      tz = toWorld(cz);
+    }
+    if (!kind) return this.setHud(off);
+    const dx = tx - this.x;
+    const dz = tz - this.z;
+    const sin = Math.sin(this.yaw);
+    const cos = Math.cos(this.yaw);
+    const angle = Math.atan2(dx * cos - dz * sin, -dx * sin - dz * cos);
+    this.setHud({
+      beaconKind: kind,
+      beaconX: tx,
+      beaconZ: tz,
+      beaconDist: Math.round(Math.hypot(dx, dz)),
+      beaconAngle: Math.round((angle * 180) / Math.PI / 4) * 4,
+    });
   }
 
   private updateTorch(now: number) {
