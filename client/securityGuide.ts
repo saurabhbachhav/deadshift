@@ -1,4 +1,5 @@
 import type { Snapshot } from "../shared/game";
+import type { Locale } from "../shared/i18n-hi";
 import { GUIDE_MATCH_START, guideFloorChange, securityGuideLine } from "../shared/guide";
 import { STATIONS, toWorld } from "../shared/game";
 
@@ -51,6 +52,7 @@ export class SecurityGuide {
       me.f === 0 &&
       Math.hypot(me.x - toWorld(STATIONS.exit.cell[0]), me.z - toWorld(STATIONS.exit.cell[1])) < 3.2;
 
+    const locale: Locale = snap.locale === "hi" ? "hi" : "en";
     const line = securityGuideLine(snap, me, {
       nearLift,
       nearStairs,
@@ -58,7 +60,7 @@ export class SecurityGuide {
       nearExit,
       stale,
       visitedCourtyard: this.visitedCourtyard,
-    });
+    }, locale);
     if (!line) return;
     const key = `${line.speaker}:${line.text}`;
     if (key === this.lastKey && performance.now() - this.lastAt < 8000 && !stale) return;
@@ -67,11 +69,11 @@ export class SecurityGuide {
     onLine({ text: line.text, speaker: line.speaker, whisper: line.whisper });
   }
 
-  onMatchStart(onLine: (line: GuideHudLine) => void) {
-    onLine(GUIDE_MATCH_START);
+  onMatchStart(locale: Locale, onLine: (line: GuideHudLine) => void) {
+    onLine(GUIDE_MATCH_START(locale));
   }
 
-  onFloorChange(f: number, roomName: string, onLine: (line: GuideHudLine) => void) {
-    onLine(guideFloorChange(f, roomName));
+  onFloorChange(f: number, roomName: string, locale: Locale, onLine: (line: GuideHudLine) => void) {
+    onLine(guideFloorChange(f, roomName, locale));
   }
 }

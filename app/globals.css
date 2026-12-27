@@ -195,6 +195,21 @@ kbd {
   position: relative; z-index: 1; display: block; opacity: .8; font-size: .68rem; margin: .15rem 0 .2rem;
   letter-spacing: .04em; font-family: var(--mono);
 }
+.cctv-play-hint {
+  margin-top: 0.35rem;
+  font-size: 0.68rem;
+  opacity: 0.92;
+}
+.mission-step-click {
+  cursor: pointer;
+  border-radius: 0.35rem;
+  transition: background 0.15s ease;
+}
+.mission-step-click:hover,
+.mission-step-click:focus-visible {
+  background: rgba(107, 255, 138, 0.08);
+  outline: none;
+}
 .cctv-text {
   position: relative; z-index: 1; margin: 0; line-height: 1.4; color: #d4f5dc;
   text-shadow: 0 0 8px rgba(107,255,138,.25);

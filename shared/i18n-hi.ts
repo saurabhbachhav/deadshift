@@ -1,8 +1,8 @@
-/** Hindi / English UI copy — CCTV guide lines stay in shared/guide.ts */
+/** Hindi / English UI copy — CCTV subtitles in shared/guide.ts (voice on click only). */
 
 export type Locale = "hi" | "en";
 
-export const DEFAULT_LOCALE: Locale = "hi";
+export const DEFAULT_LOCALE: Locale = "en";
 
 export const LOCALE_LABELS: Record<Locale, string> = {
   hi: "हिंदी",
@@ -43,6 +43,19 @@ const S = {
   leaveGame: { hi: "Game chhod do", en: "Leave the game" },
   signalLost: { hi: "Signal khatam", en: "Signal lost" },
   playAgain: { hi: "Phir se khelo", en: "Play again" },
+  playHint: { hi: "Hint suno (English)", en: "Play hint" },
+  cctvSubtitles: {
+    hi: "CCTV sirf subtitles — awaaz ke liye Play hint dabao.",
+    en: "CCTV subtitles only — tap Play hint for a short voice line.",
+  },
+  localeNoteHi: {
+    hi: "UI Hindi/Hinglish. Awaaz automatic nahi — sirf button click par short English hint.",
+    en: "Hindi UI text. No auto voice — short English hints only when you tap buttons.",
+  },
+  localeNoteEn: {
+    hi: "English UI. Koi automatic awaaz nahi — hint button dabao.",
+    en: "English UI. No automatic voice — tap hint buttons when you want audio.",
+  },
 } as const satisfies Record<string, Bilingual>;
 
 export type StringKey = keyof typeof S;
@@ -53,5 +66,5 @@ export function t(locale: Locale, key: StringKey): string {
 }
 
 export function localeFromSnap(v: unknown): Locale {
-  return v === "en" ? "en" : "hi";
+  return v === "hi" ? "hi" : "en";
 }

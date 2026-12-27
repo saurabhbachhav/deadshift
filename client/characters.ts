@@ -113,9 +113,9 @@ function polishHumanMaterials(group: THREE.Object3D, zombie = false) {
       m.roughness = THREE.MathUtils.clamp(m.roughness + (zombie ? 0.12 : 0.08), 0.52, 0.92);
       m.metalness = Math.min(m.metalness, zombie ? 0.08 : 0.14);
       if (zombie && (name.includes("eye") || name.includes("pupil") || name.includes("iris"))) {
-        m.emissive = new THREE.Color(0xff2a18);
-        m.emissiveIntensity = 1.1;
-        m.color.multiplyScalar(0.35);
+        m.emissive = new THREE.Color(0xaa1808);
+        m.emissiveIntensity = 0.38;
+        m.color.multiplyScalar(0.28);
       }
     }
   });
@@ -137,9 +137,9 @@ function tintSkinned(group: THREE.Object3D, hex: number, strength = 0.45) {
 
 function zombieTint(group: THREE.Object3D, kind: ZombieKind) {
   const palette: Record<ZombieKind, { color: number; strength: number; emissive: number }> = {
-    intern: { color: 0x6d8a5c, strength: 0.5, emissive: 0x1a2a14 },
-    runner: { color: 0x9a7a48, strength: 0.45, emissive: 0x2a1810 },
-    stalker: { color: 0x8a9088, strength: 0.35, emissive: 0x0f0f12 },
+    intern: { color: 0x3d4a34, strength: 0.58, emissive: 0x0c140a },
+    runner: { color: 0x4a3820, strength: 0.55, emissive: 0x180c06 },
+    stalker: { color: 0x2a2c28, strength: 0.48, emissive: 0x060608 },
   };
   const p = palette[kind];
   tintSkinned(group, p.color, p.strength);
@@ -151,7 +151,7 @@ function zombieTint(group: THREE.Object3D, kind: ZombieKind) {
       if (!(m instanceof THREE.MeshStandardMaterial)) continue;
       if (m.emissiveIntensity < 0.4) {
         m.emissive = new THREE.Color(p.emissive);
-        m.emissiveIntensity = kind === "stalker" ? 0.22 : 0.12;
+        m.emissiveIntensity = kind === "stalker" ? 0.14 : 0.08;
       }
     }
   });
@@ -242,7 +242,7 @@ export function buildZombieCharacter(mats: ZombieMats, kind: ZombieKind, id: num
   if (zombieGltf) {
     const group = new THREE.Group();
     const built = attachGlbRoot(group, zombieGltf);
-    normalizeHumanScale(built.root, 1.68 * ZOMBIES[kind].scale);
+    normalizeHumanScale(built.root, 1.62 * ZOMBIES[kind].scale);
     zombieTint(built.root, kind);
     const actor: ZombieActor & { glb?: GlbAnim } = {
       group,

@@ -34,9 +34,9 @@ export interface ZombieMats {
 }
 
 const LOOK: Record<ZombieKind, { shirt: number; skin: number; tie: number }> = {
-  intern: { shirt: 0x8a9482, skin: 0x6d8a5c, tie: 0x6e1414 },
-  runner: { shirt: 0x9a4528, skin: 0x8a9660, tie: 0x222222 },
-  stalker: { shirt: 0x121216, skin: 0xc8c2b8, tie: 0x080808 },
+  intern: { shirt: 0x3a4438, skin: 0x4a5842, tie: 0x4a1010 },
+  runner: { shirt: 0x5a2818, skin: 0x5a5238, tie: 0x141414 },
+  stalker: { shirt: 0x08080a, skin: 0x5a544c, tie: 0x030303 },
 };
 
 export function buildZombieMesh(mats: ZombieMats, kind: ZombieKind, id: number): ZombieActor {
@@ -55,8 +55,8 @@ export function buildZombieMesh(mats: ZombieMats, kind: ZombieKind, id: number):
     part(group, flesh, [0.34, 0.38, 0.34], [0.04, 1.66, 0.02]),
     part(group, mats.mat(0x1c1510), [0.36, 0.11, 0.36], [0.04, 1.84, 0]),
     part(group, blood, [0.14, 0.05, 0.02], [0.04, 1.58, 0.2]),
-    part(group, mats.eyes, [0.065, 0.04, 0.02], [-0.06, 1.7, 0.2]),
-    part(group, mats.eyes, [0.065, 0.04, 0.02], [0.14, 1.7, 0.2]),
+    part(group, mats.eyes, [0.055, 0.035, 0.02], [-0.06, 1.7, 0.2]),
+    part(group, mats.eyes, [0.055, 0.035, 0.02], [0.14, 1.7, 0.2]),
   ];
   const legs = [-0.15, 0.15].map((x) => part(group, mats.mat(0x1a2028), [0.19, 0.78, 0.24], [x, 0.39, 0.02]));
   const arms = [-0.36, 0.36].map((x) => part(group, flesh, [0.12, 0.11, 0.72], [x, 1.28, 0.38], [0.55, 0, x > 0 ? -0.15 : 0.15]));
