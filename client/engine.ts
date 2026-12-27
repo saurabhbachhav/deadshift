@@ -128,6 +128,7 @@ export class Game {
   private playingSince = 0;
   private roomSkins: RoomSkin[] = [];
   private gfx!: GfxPost;
+  private spawnMarks = new Map<number, { light: THREE.PointLight; until: number; f: number }>();
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -377,6 +378,9 @@ export class Game {
       case "scare":
         if (m.f === this.f) this.scare(m);
         break;
+      case "zombieSpawning":
+        this.zombieSpawning(m);
+        break;
       case "hurt":
         this.setHud({ hurtAt: performance.now() });
         this.shake = Math.min(1, this.shake + 0.55);
@@ -418,11 +422,50 @@ export class Game {
         this.onGuide?.(l);
       });
     }
+    for (const mark of this.spawnMarks.values()) {
+      this.scene.remove(mark.light);
+      mark.light.dispose();
+    }
+    this.spawnMarks.clear();
     for (const a of [...this.zombies.values(), ...this.mates.values(), ...this.corpses.map((c) => c.actor)]) this.removeActor(a);
     this.zombies.clear();
     this.mates.clear();
     this.corpses = [];
     this.syncPickups();
+  }
+
+  private zombieSpawning(m: Extract<ServerMsg, { t: "zombieSpawning" }>) {
+    const now = performance.now();
+    if (m.waveLead) this.onSubtitle?.({ text: "Something's coming...", speaker: "SECURITY" });
+    const light = new THREE.PointLight(0xff1a10, 0, 7, 2.4);
+    light.position.set(m.x, 1.15, m.z);
+    const here = m.f === this.f;
+    light.intensity = here ? 2.4 : 0.45;
+    this.scene.add(light);
+    this.spawnMarks.set(m.id, { light, until: now + m.warnMs, f: m.f });
+    if (here) {
+      play("scareSting", 0.6);
+      play("door", 0.42);
+      this.shake = Math.min(1, this.shake + 0.22);
+      this.setHud({ doorAt: now });
+    } else {
+      play("scareSting", 0.22);
+    }
+  }
+
+  private cleanupSpawnMarks(now: number) {
+    const live = new Set(this.snap?.zombies.map((z) => z.id) ?? []);
+    for (const [id, mark] of this.spawnMarks) {
+      if (mark.f !== this.f || live.has(id) || now >= mark.until) {
+        this.scene.remove(mark.light);
+        mark.light.dispose();
+        this.spawnMarks.delete(id);
+        continue;
+      }
+      const left = Math.max(0, mark.until - now);
+      const pulse = 0.55 + Math.sin(now * 0.018) * 0.25;
+      mark.light.intensity = (mark.f === this.f ? 2.2 : 0.45) * pulse * Math.min(1, left / 600);
+    }
   }
 
   private scare(m: Extract<ServerMsg, { t: "scare" }>) {
@@ -755,7 +798,8 @@ export class Game {
     this.updateTorch(now);
     this.gfx.setTorchBloom(this.torch.intensity);
     this.updateSound(now);
-  const me = this.me;
+    this.cleanupSpawnMarks(now);
+    const me = this.me;
     if (this.snap && me) {
       if (me.f === STREET_F) this.guide.setVisitedCourtyard(true);
       this.guide.tick(this.snap, me, `${this.snap.cards.length}:${this.snap.hasFloor5Artifact}:${this.snap.power}`, (line) => {
