@@ -3,13 +3,29 @@
 | File | Default | Use |
 |------|---------|-----|
 | `player.glb` | three.js **Soldier** | You, teammates, third-person body (`V`) |
-| `zombie-blender.glb` | Procedural office zombie from `tools/blender/build_zombie.py` | All zombies (first choice) |
-| `zombie.glb` | three.js **Xbot** (tinted per zombie type) | Zombie fallback if the Blender model fails |
+| `zombie-pro.glb` | **Thin Zombie** by Rosswet Mobile (CC-BY 3.0), converted by `tools/blender/convert_zombie_pro.py` | All zombies (first choice) |
+| `zombie-blender.glb` | Procedural office zombie from `tools/blender/build_zombie.py` | Zombie fallback if the pro model fails |
+| `zombie.glb` | three.js **Xbot** (tinted per zombie type) | Last zombie fallback |
 
-Zombie load order: `zombie-blender.glb` → `zombie.glb`. Zombies are always a rigged, animated 3D GLB;
-dormant/alert ghosts are a translucent, desaturated tint on the same model.
+Zombie load order: `zombie-pro.glb` → `zombie-blender.glb` → `zombie.glb`. Zombies are always a rigged,
+animated 3D GLB; dormant/alert ghosts are a translucent, desaturated tint on the same model.
 
-Licenses: `public/assets/LICENSE.txt`.
+Licenses: `public/assets/LICENSE.txt` (`zombie-pro.glb` is CC-BY 3.0 — keep the attribution).
+
+## Rebuild the pro zombie
+
+Download `new_thin_zom.zip` from
+[OpenGameArt — Thin Zombie](https://opengameart.org/content/thin-zombie-awake-zombie-asset), unzip it, then:
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  --python tools/blender/convert_zombie_pro.py -- --src /path/to/new_thin_zombie.blend
+```
+
+Writes `public/models/zombie-pro.glb` and `tools/blender/zombie-pro-preview.png`. Faces +Z in three.js,
+feet at y = 0, 1.8 m tall in rest pose. Clips (24 fps, in place): `Idle`, `Walk` (dormant roaming),
+`Shamble`, `Run` (hunting), `Attack`, `Attack2`, `Death`, `Death2`, `Hurt`. Materials: `ZombieProSkin`
+(regraded 1024 px texture), `ZombieProEye` (emissive, brightness follows zombie state).
 
 ## Rebuild the Blender zombie
 

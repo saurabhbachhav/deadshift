@@ -8,12 +8,19 @@ const MODEL_YAW_OFFSET = Math.PI;
 
 export const MODEL_PATHS = {
   player: "/models/player.glb",
+  zombiePro: "/models/zombie-pro.glb",
   zombieBlender: "/models/zombie-blender.glb",
   zombie: "/models/zombie.glb",
 } as const;
 
-/** Group-local height above which a hit on the Blender zombie counts as a headshot (hunched pose). */
-const BLENDER_HEAD_Y = 1.5;
+type ZombieModel = "pro" | "blender" | "xbot";
+
+/** Group-local height above which a hit counts as a headshot (hunched poses). */
+const HEAD_Y: Record<ZombieModel, number> = { pro: 1.42, blender: 1.5, xbot: 1.45 };
+
+/** zombie-pro clips are in place; ground speed (m/s at 1.8 m, timeScale 1) measured from foot sweep in Blender. */
+const PRO_WALK_SPEED = 0.5;
+const PRO_RUN_SPEED = 2.3;
 
 export interface MateActor {
   group: THREE.Group;
@@ -46,11 +53,13 @@ interface GlbAnim {
   death: THREE.AnimationAction | null;
   attack?: THREE.AnimationAction | null;
   state: "idle" | "walk" | "run" | "attack" | "death";
+  model?: ZombieModel;
 }
 
 let playerGltf: GLTF | null = null;
 let zombieGltf: GLTF | null = null;
 let zombieBlenderGltf: GLTF | null = null;
+let zombieProGltf: GLTF | null = null;
 let loadPromise: Promise<void> | null = null;
 let loadWarned = false;
 
@@ -68,25 +77,34 @@ export function preloadCharacterModels(): Promise<void> {
       });
     loadPromise = Promise.all([
       tryLoad(MODEL_PATHS.player),
+      tryLoad(MODEL_PATHS.zombiePro),
       tryLoad(MODEL_PATHS.zombieBlender),
       tryLoad(MODEL_PATHS.zombie),
-    ]).then(([p, zb, z]) => {
+    ]).then(([p, zp, zb, z]) => {
       playerGltf = p;
+      zombieProGltf = zp;
       zombieBlenderGltf = zb;
       zombieGltf = z;
       if (!p && !loadWarned) {
         loadWarned = true;
         console.warn("[Deadshift] Player model load failed; using procedural meshes until GLB is available.");
       }
-      if (!zb) console.warn("[Deadshift] zombie-blender.glb failed to load; using the Xbot zombie.");
-      if (!zb && !z) console.error("[Deadshift] No zombie model could be loaded.");
+      if (!zp) console.warn("[Deadshift] zombie-pro.glb failed to load; falling back to the next zombie model.");
+      if (!zp && !zb && !z) console.error("[Deadshift] No zombie model could be loaded.");
     });
   }
   return loadPromise;
 }
 
+function pickZombieModel(): { gltf: GLTF; model: ZombieModel } | null {
+  if (zombieProGltf) return { gltf: zombieProGltf, model: "pro" };
+  if (zombieBlenderGltf) return { gltf: zombieBlenderGltf, model: "blender" };
+  if (zombieGltf) return { gltf: zombieGltf, model: "xbot" };
+  return null;
+}
+
 export function modelsLoaded() {
-  return { player: !!playerGltf, zombie: !!(zombieBlenderGltf || zombieGltf) };
+  return { player: !!playerGltf, zombie: !!pickZombieModel() };
 }
 
 function pickClip(clips: THREE.AnimationClip[], hints: string[]) {
@@ -222,15 +240,15 @@ function addRim(m: THREE.MeshStandardMaterial) {
   m.customProgramCacheKey = () => "deadshift-zombie-rim";
 }
 
-/** Skinned GLB zombie (Blender model first, Xbot second) added to `group`. Faces +Z, matching server zombie yaw. */
-function attachGlbZombie(group: THREE.Group, gltf: GLTF, kind: ZombieKind, id: number, blender: boolean): GlbAnim {
+/** Skinned GLB zombie (pro, then Blender, then Xbot) added to `group`. Faces +Z, matching server zombie yaw. */
+function attachGlbZombie(group: THREE.Group, gltf: GLTF, kind: ZombieKind, id: number, model: ZombieModel): GlbAnim {
   const root = cloneSkinned(gltf.scene) as THREE.Group;
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const mats = [o.material].flat().map((m) => m.clone());
     o.material = mats.length === 1 ? mats[0] : mats;
   });
-  if (blender) {
+  if (model !== "xbot") {
     const tint = BLENDER_KIND_TINT[kind];
     const vary = new THREE.Color(VARIATION_TINTS[id % VARIATION_TINTS.length]);
     root.traverse((o) => {
@@ -260,7 +278,7 @@ function attachGlbZombie(group: THREE.Group, gltf: GLTF, kind: ZombieKind, id: n
   group.add(root);
   const jitter = 0.94 + (((id * 37) % 13) / 12) * 0.12;
   group.scale.setScalar(ZOMBIES[kind].scale * jitter);
-  const headY = blender ? BLENDER_HEAD_Y : 1.45;
+  const headY = HEAD_Y[model];
   root.traverse((o) => {
     if (o instanceof THREE.Mesh) o.userData = { zombie: id, headY };
   });
@@ -271,8 +289,9 @@ function attachGlbZombie(group: THREE.Group, gltf: GLTF, kind: ZombieKind, id: n
   const mk = (clip: THREE.AnimationClip | null) => (clip ? mixer.clipAction(clip) : null);
   const idle = mk(exact("Idle") ?? pickClip(clips, ["idle", "stand", "pose"]));
   const walk = mk(exact("Walk") ?? pickClip(clips, ["walk", "move"])) ?? idle;
-  const attack = blender ? mk(exact("Attack")) : null;
-  const death = mk(exact("Death") ?? (blender ? null : pickClip(clips, ["death", "die", "fall"])));
+  const run = model === "pro" ? (mk(exact("Run")) ?? walk) : walk;
+  const attack = model === "xbot" ? null : mk(exact("Attack"));
+  const death = mk(exact("Death") ?? (model === "xbot" ? pickClip(clips, ["death", "die", "fall"]) : null));
   if (death) {
     death.setLoop(THREE.LoopOnce, 1);
     death.clampWhenFinished = true;
@@ -281,7 +300,7 @@ function attachGlbZombie(group: THREE.Group, gltf: GLTF, kind: ZombieKind, id: n
     idle.play();
     idle.time = (id * 0.53) % idle.getClip().duration;
   }
-  return { mixer, idle, walk, run: walk, attack, death, state: "idle" };
+  return { mixer, idle, walk, run, attack, death, state: "idle", model };
 }
 
 /** Headshot test for skinned zombies: hit point height in the zombie group's local space. */
@@ -384,12 +403,12 @@ export function buildZombieCharacter(kind: ZombieKind, id: number): ZombieActor 
   group.userData.glbShared = true;
   const actor: ZombieActor = { group, id, kind, tx: 0, tz: 0, tyaw: 0 };
   const attach = () => {
-    const gltf = zombieBlenderGltf ?? zombieGltf;
-    if (!gltf || actor.glb || group.userData.disposed) return;
-    actor.glb = attachGlbZombie(group, gltf, kind, id, gltf === zombieBlenderGltf);
+    const picked = pickZombieModel();
+    if (!picked || actor.glb || group.userData.disposed) return;
+    actor.glb = attachGlbZombie(group, picked.gltf, kind, id, picked.model);
     if (group.userData.wantState) applyZombieVisualState(group, group.userData.wantState);
   };
-  if (zombieBlenderGltf || zombieGltf) attach();
+  if (pickZombieModel()) attach();
   else void preloadCharacterModels().then(attach);
   return actor;
 }
@@ -443,14 +462,22 @@ export function animateZombieCharacter(
 ) {
   if (!a.glb) return;
   if (a.glb.state !== "death") {
+    const stats = ZOMBIES[a.kind];
+    const pro = a.glb.model === "pro";
     const attacking = state === "hunt" && inReach && !!a.glb.attack;
     const walking = state !== "alert" && moving;
-    const next: GlbAnim["state"] = attacking ? "attack" : walking ? "walk" : "idle";
-    const speed = attacking
-      ? 1000 / ZOMBIES[a.kind].every
-      : walking
-        ? (state === "hunt" ? THREE.MathUtils.clamp(ZOMBIES[a.kind].speed / 1.3, 0.6, 2.4) : 0.6) * (0.9 + (a.id % 5) * 0.04)
-        : 1;
+    const running = walking && state === "hunt" && pro;
+    const next: GlbAnim["state"] = attacking ? "attack" : running ? "run" : walking ? "walk" : "idle";
+    const vary = 0.9 + (a.id % 5) * 0.04;
+    let speed = 1;
+    if (attacking) speed = (a.glb.attack!.getClip().duration * 1000) / stats.every;
+    else if (running) speed = THREE.MathUtils.clamp(stats.speed / (PRO_RUN_SPEED * stats.scale), 0.7, 2.2) * vary;
+    else if (walking && pro) {
+      // Only dormant zombies walk here; 0.28 is the server's dormant roam factor.
+      speed = THREE.MathUtils.clamp((stats.speed * 0.28) / (PRO_WALK_SPEED * stats.scale), 0.6, 2) * vary;
+    } else if (walking) {
+      speed = (state === "hunt" ? THREE.MathUtils.clamp(stats.speed / 1.3, 0.6, 2.4) : 0.6) * vary;
+    }
     setGlbState(a.glb, next, speed);
   }
   a.glb.mixer.update(dt);
