@@ -158,7 +158,48 @@ export function Home({ invite, error, busy, onJoin }: {
         {error && <p className="problem" role="alert">{error}</p>}
         <p className="note">1–{MAX_PLAYERS} players. Needs a laptop with a keyboard and mouse.</p>
       </form>
+      <Credits />
     </main>
+  );
+}
+
+const CC_BY_CREDITS = [
+  {
+    title: "Thin Zombie [ Awake Zombie Asset ]",
+    source: "https://opengameart.org/content/thin-zombie-awake-zombie-asset",
+    author: "Rosswet Mobile",
+    authorUrl: "http://rosswet.com",
+    license: "CC-BY 3.0",
+    licenseUrl: "https://creativecommons.org/licenses/by/3.0/",
+    note: "converted to glTF, retextured and rescaled",
+  },
+];
+
+function Credits() {
+  const [open, setOpen] = useState(false);
+  return (
+    <footer className="home-credits">
+      {open && (
+        <section className="credits-panel" id="credits-panel" aria-label="Credits">
+          <h2>Credits</h2>
+          <ul>
+            {CC_BY_CREDITS.map((c) => (
+              <li key={c.source}>
+                <a href={c.source} target="_blank" rel="noopener noreferrer">“{c.title}”</a>{" "}
+                by <a href={c.authorUrl} target="_blank" rel="noopener noreferrer">{c.author}</a>,{" "}
+                <a href={c.licenseUrl} target="_blank" rel="noopener noreferrer">{c.license}</a>
+                <small> — {c.note}.</small>
+              </li>
+            ))}
+          </ul>
+          <p>All other models, sounds and music are CC0, MIT-licensed or original to Deadshift.</p>
+        </section>
+      )}
+      <button type="button" className="link" aria-expanded={open} aria-controls="credits-panel"
+        onClick={() => setOpen((v) => !v)}>
+        Credits
+      </button>
+    </footer>
   );
 }
 
