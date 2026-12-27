@@ -23,7 +23,7 @@ import { lobbyBriefing, ThrillerState, canRestorePower, hudWhisper, resultsCopy 
 import { floorAccent, floorTag, type RoomSkin } from "../shared/themes";
 import { ZOMBIE_NAMES } from "../shared/zombieLines";
 import { BGM_LABELS, TIME_LABELS, type BgmTrack, type Locale, type Mood, type TimeOfDay } from "../shared/settings";
-import { LOCALE_LABELS, t, type StringKey } from "../shared/i18n-hi";
+import { LOCALE_LABELS, t } from "../shared/i18n-hi";
 import { drawMinimap } from "./minimap";
 import type { Kill } from "./App";
 import { Hud, PLAYER_COLORS } from "./hudTypes";
@@ -164,13 +164,15 @@ export function Home({ invite, error, busy, onJoin }: {
 
 // ---- Lobby ----
 
-const controlRows = (locale: Locale): [string, StringKey][] => [
-  ["W A S D", "controlsHint"],
-  ["Shift", "controlsHint"],
-  ["V", "cameraTpp"],
-  ["Mouse", "controlsHint"],
-  ["E", "controlsHint"],
-  ["R", "controlsHint"],
+const controlRows = (locale: Locale): [string, string][] => [
+  ["W A S D", "Move"],
+  ["Shift", "Run"],
+  ["V", t(locale, "cameraToggle")],
+  ["Mouse", "Look / shoot"],
+  ["Hold LMB", t(locale, "ctlAutoFire")],
+  ["G", t(locale, "ctlGrenade")],
+  ["E", "Interact"],
+  ["R", "Reload"],
 ];
 
 export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
@@ -381,8 +383,8 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
           <article className="lobby-card lobby-card--controls">
             <h2>Controls</h2>
             <dl className="controls">
-              {controlRows(loc).slice(0, 6).map(([key], i) => (
-                <div key={`${key}-${i}`}><dt><kbd>{key}</kbd></dt><dd>{i === 2 ? t(loc, "cameraToggle") : i === 0 ? "Move" : i === 1 ? "Run" : i === 3 ? "Look / shoot" : i === 4 ? "Interact" : "Reload"}</dd></div>
+              {controlRows(loc).map(([key, label]) => (
+                <div key={key}><dt><kbd>{key}</kbd></dt><dd>{label}</dd></div>
               ))}
             </dl>
             <p className="note subtle">{t(loc, "controlsHint")}</p>
@@ -890,6 +892,10 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine, personalBg
         </div>
       )}
 
+      {me.status === "up" && !hud.reloading && hud.ammo === 0 && (
+        <p className="reload-prompt"><kbd>R</kbd> — {t(loc, "reloadPrompt")}</p>
+      )}
+
       <div className={`loadout${low ? " low" : ""}`}>
         <div className="loadout-health">
           <span>{t(loc, "health")}</span>
@@ -901,13 +907,20 @@ export function HudView({ snap, me, hud, kills, storyLine, guideLine, personalBg
               {w && <GunIcon weapon={w} />}
             </div>
           ))}
+          <div className={`loadout-slot grenade${me.grenades ? "" : " empty"}`} title={t(loc, "grenadeSlot")}>
+            <svg className="grenade-icon" viewBox="0 0 16 22" aria-hidden="true">
+              <path d="M6 1H11V3H13L15 6L12 5V7A6 6 0 1 1 4 7V4H6Z" />
+            </svg>
+            <b>{me.grenades}</b>
+            <kbd>G</kbd>
+          </div>
           <div className="loadout-slot active">
             <GunIcon weapon={me.weapon} />
             <p className="loadout-ammo">
               <b>{hud.reloading ? "··" : hud.ammo}</b>
               <span>/{me.weapon === "pistol" ? "∞" : me.ammo}</span>
             </p>
-            <small>{hud.reloading ? "Reloading" : hud.ammo === 0 ? "Press R to reload" : gun.name}</small>
+            <small>{hud.reloading ? "Reloading" : hud.ammo === 0 ? "R — Reload" : gun.name}</small>
           </div>
         </div>
       </div>

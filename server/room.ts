@@ -1,11 +1,11 @@
 import {
-  BLEED_SECONDS,   CARDS, Cell, ClientMsg, FLOORS, Item, ItemKind, MAP_W, MATCH_SECONDS, MAX_AMMO, MAX_HP, PLAYER_RADIUS,
+  BLEED_SECONDS,   CARDS, Cell, ClientMsg, FLOORS, GRENADE, GrenadeBody, Item, ItemKind, MAP_W, MATCH_SECONDS, MAX_AMMO, MAX_HP, PLAYER_RADIUS,
   Phase, PlayerSnap, RETURN_SECONDS, REVIVE_SECONDS, Result, SPOTS, STARTS, STATIONS, STREET_F, ServerMsg, Station, TOP, WEAPONS,
   hasStation,
   spotsFor,
   WeaponId, ZOMBIES, ZombieKind, ZombieSnap, ZombieState, blocked, clearPath, distances, findUse, lineOfSight, slide,
-  STREET_TO_ENTER,
-  solid, squadAtExit, toCell, toWorld,
+  STREET_TO_ENTER, START_GUN, START_RESERVE,
+  solid, squadAtExit, stepGrenade, throwGrenade, toCell, toWorld,
 } from "../shared/game";
 import { Daily, dailyFor, seededRandom, shuffled } from "../shared/daily";
 import { FLOOR5_INDEX, HELIX_ARTIFACT_KIND } from "../shared/floor5Mystery";
@@ -38,9 +38,17 @@ interface Player extends Omit<PlayerSnap, "weapon" | "mag" | "reloading"> {
   send: (m: ServerMsg) => void;
   mags: Record<WeaponId, number>;
   reloadAt: number;
-  lastShot: number;
+  /** Earliest the next shot is due. Advances one interval per shot, so the long-run rate never beats the weapon's RPM. */
+  nextShot: number;
+  nextThrow: number;
   lastMove: number;
   using: boolean;
+}
+interface Grenade extends GrenadeBody {
+  id: number;
+  owner: string;
+  f: number;
+  explodeAt: number;
 }
 interface Zombie extends ZombieSnap {
   hp: number;
@@ -57,11 +65,14 @@ interface PendingZombie extends ZombieSnap {
 const pick = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
 const fullMags = () =>
   Object.fromEntries(Object.entries(WEAPONS).map(([id, w]) => [id, w.mag])) as Record<WeaponId, number>;
+/** Lets a shot land this fraction of an interval early (network jitter) without raising the sustained rate. */
+const SHOT_SLACK = 0.3;
 
 export class Room {
   players = new Map<string, Player>();
   zombies = new Map<number, Zombie>();
   items = new Map<number, Item>();
+  grenades = new Map<number, Grenade>();
   phase: Phase = "lobby";
   result: Result | null = null;
   timer = MATCH_SECONDS;
@@ -109,7 +120,8 @@ export class Room {
   join(id: string, name: string, send: (m: ServerMsg) => void) {
     const p: Player = {
       id, name, send, role: null, f: 0, x: 0, z: 0, yaw: 0, hp: MAX_HP, status: "up", wait: 0, revive: 0, kills: 0,
-      gun: null, ammo: 0, mags: fullMags(), reloadAt: 0, lastShot: 0, lastMove: 0, using: false,
+      gun: START_GUN, ammo: START_RESERVE, grenades: GRENADE.start, mags: fullMags(), reloadAt: 0, nextShot: 0, nextThrow: 0,
+      lastMove: 0, using: false,
     };
     this.players.set(id, p);
     send({ t: "joined", id, code: this.code });
@@ -154,6 +166,9 @@ export class Room {
       case "reload":
         this.reload(p);
         break;
+      case "grenade":
+        this.throwGrenade(p, m);
+        break;
       case "use":
         p.using = m.on;
         if (m.on && this.phase === "play") this.use(p);
@@ -183,6 +198,7 @@ export class Room {
   private start() {
     this.zombies.clear();
     this.items.clear();
+    this.grenades.clear();
     this.cards.clear();
     this.power = false;
     this.hasFloor5Artifact = false;
@@ -201,7 +217,8 @@ export class Room {
     this.stalkerIn = STALKER_FIRST * this.daily.twist.modifiers.bossDelay;
     for (const p of this.players.values()) {
       Object.assign(p, {
-        hp: MAX_HP, status: "up", wait: 0, revive: 0, kills: 0, gun: null, ammo: 0, mags: fullMags(), reloadAt: 0, using: false,
+        hp: MAX_HP, status: "up", wait: 0, revive: 0, kills: 0, gun: START_GUN, ammo: START_RESERVE, grenades: GRENADE.start,
+        mags: fullMags(), reloadAt: 0, nextShot: 0, nextThrow: 0, using: false,
       });
       this.toStart(p);
     }
@@ -245,6 +262,7 @@ export class Room {
       const kitCount = Math.max(1, Math.round((1 + Math.floor(squad / 4)) * kitMod));
       for (let i = 0; i < ammoCount; i++) lay("ammo");
       for (let i = 0; i < kitCount; i++) lay("medkit");
+      if (f > 0) lay("grenade");
     }
     const streetSpots = shuffled(spotsFor(STREET_F), rng).slice(0, 14);
     const streetLay = (kind: ItemKind) => {
@@ -254,6 +272,7 @@ export class Room {
     streetLay("ammo");
     streetLay("ammo");
     streetLay("medkit");
+    streetLay("grenade");
     if (squad > 1 && streetSpots.length) streetLay("medkit");
     if (squad > 2 && streetSpots.length) {
       const [cx, cz] = streetSpots.pop()!;
@@ -301,14 +320,17 @@ export class Room {
     if (this.phase === "play" && m.sprint) this.noiseAggro(p.f, p.x, p.z, SPRINT_NOISE_M, false);
     if (this.phase === "play") {
       if (p.f === FLOOR5_INDEX && p.status === "up") this.floor5Entered = true;
-      if (p.ammo < MAX_AMMO) this.collectAmmo(p);
+      this.collectAmmo(p);
     }
   }
 
+  /** Ammo boxes and grenades are picked up by walking over them. */
   private collectAmmo(p: Player) {
     for (const i of this.items.values()) {
-      if (i.kind !== "ammo" || i.f !== p.f || Math.hypot(i.x - p.x, i.z - p.z) > 1.1) continue;
-      p.ammo = Math.min(MAX_AMMO, p.ammo + 40);
+      if (i.f !== p.f || Math.hypot(i.x - p.x, i.z - p.z) > 1.1) continue;
+      if (i.kind === "ammo" && p.ammo < MAX_AMMO) p.ammo = Math.min(MAX_AMMO, p.ammo + 40);
+      else if (i.kind === "grenade" && p.grenades < GRENADE.max) p.grenades++;
+      else continue;
       this.take(p, i);
     }
   }
@@ -396,8 +418,9 @@ export class Room {
     const id = this.inHand(p);
     const w = WEAPONS[id];
     const now = this.now();
-    if (this.phase !== "play" || p.status !== "up" || p.reloadAt || p.mags[id] <= 0 || now - p.lastShot < w.interval * 0.7) return;
-    p.lastShot = now;
+    if (this.phase !== "play" || p.status !== "up" || p.reloadAt || p.mags[id] <= 0) return;
+    if (now < p.nextShot - w.interval * SHOT_SLACK) return;
+    p.nextShot = Math.max(p.nextShot, now - w.interval * SHOT_SLACK) + w.interval;
     p.mags[id]--;
     this.broadcast({ t: "shot", id: p.id, weapon: id, yaw: m.yaw, pitch: m.pitch }, p.id);
     this.noiseAggro(p.f, p.x, p.z, SHOT_AGGRO_M, true);
@@ -405,13 +428,49 @@ export class Room {
       const z = this.zombies.get(hit.id);
       if (!z || z.f !== p.f || Math.hypot(z.x - p.x, z.z - p.z) > w.range + 2) continue;
       if (!lineOfSight(p.f, p.x, p.z, z.x, z.z)) continue;
-      z.hp -= w.damage * (hit.head ? 2 : 1);
-      if (z.hp > 0) continue;
-      this.zombies.delete(z.id);
-      p.kills++;
-      if (z.kind === "stalker") this.stalkerIn = STALKER_AWAY; // it never stays dead
-      this.broadcast({ t: "kill", name: p.name, kind: z.kind });
+      this.damageZombie(p, z, w.damage * (hit.head ? 2 : 1));
     }
+  }
+
+  private damageZombie(p: Player | undefined, z: Zombie, damage: number) {
+    z.hp -= damage;
+    if (z.hp > 0) return;
+    this.zombies.delete(z.id);
+    if (p) p.kills++;
+    if (z.kind === "stalker") this.stalkerIn = STALKER_AWAY; // it never stays dead
+    this.broadcast({ t: "kill", name: p?.name ?? "Grenade", kind: z.kind });
+  }
+
+  private throwGrenade(p: Player, m: Extract<ClientMsg, { t: "grenade" }>) {
+    const now = this.now();
+    if (this.phase !== "play" || p.status !== "up" || p.grenades <= 0 || now < p.nextThrow) return;
+    if (!Number.isFinite(m.yaw) || !Number.isFinite(m.pitch)) return;
+    p.grenades--;
+    p.nextThrow = now + GRENADE.cooldownMs;
+    const id = this.nextId++;
+    const g: Grenade = { id, owner: p.id, f: p.f, explodeAt: now + GRENADE.fuseMs, ...throwGrenade(p.f, p.x, p.z, m.yaw, m.pitch) };
+    this.grenades.set(id, g);
+    this.broadcast({ t: "nade", id, f: g.f, x: g.x, y: g.y, z: g.z, vx: g.vx, vy: g.vy, vz: g.vz });
+  }
+
+  private updateGrenades(dt: number) {
+    const now = this.now();
+    for (const g of this.grenades.values()) {
+      stepGrenade(g.f, g, dt);
+      if (now >= g.explodeAt) this.explode(g);
+    }
+  }
+
+  private explode(g: Grenade) {
+    this.grenades.delete(g.id);
+    const owner = this.players.get(g.owner);
+    for (const z of [...this.zombies.values()]) {
+      const d = Math.hypot(z.x - g.x, z.z - g.z);
+      if (z.f !== g.f || d > GRENADE.radius || !lineOfSight(g.f, g.x, g.z, z.x, z.z)) continue;
+      this.damageZombie(owner, z, GRENADE.damage * (1 - 0.7 * (d / GRENADE.radius)));
+    }
+    this.noiseAggro(g.f, g.x, g.z, GRENADE.noise, true);
+    this.broadcast({ t: "boom", id: g.id, f: g.f, x: g.x, y: g.y, z: g.z });
   }
 
   // ---- Tick ----
@@ -425,6 +484,7 @@ export class Room {
     }
     this.updatePlayers(dt);
     if (this.checkDown()) return;
+    this.updateGrenades(dt);
     this.fieldIn -= dt;
     if (this.fieldIn <= 0) {
       this.rebuildFields();
@@ -484,7 +544,7 @@ export class Room {
         p.wait -= dt;
         const mate = this.standing[0];
         if (p.wait > 0 || !mate) continue;
-        Object.assign(p, { status: "up", hp: 60, wait: 0, revive: 0, gun: null, mags: fullMags(), reloadAt: 0 });
+        Object.assign(p, { status: "up", hp: 60, wait: 0, revive: 0, gun: START_GUN, mags: fullMags(), reloadAt: 0 });
         this.place(p, mate.f, [toCell(mate.x), toCell(mate.z)]);
         continue;
       }
@@ -845,7 +905,7 @@ export class Room {
           id: p.id, name: p.name, role: p.role,
           f: p.f, x: r(p.x), z: r(p.z), yaw: r(p.yaw), hp: Math.ceil(p.hp), status: p.status,
           wait: Math.ceil(p.wait), revive: r(p.revive), kills: p.kills, gun: p.gun, weapon, mag: p.mags[weapon],
-          ammo: p.ammo, reloading: p.reloadAt > 0,
+          ammo: p.ammo, reloading: p.reloadAt > 0, grenades: p.grenades,
         };
       }),
       zombies: [...this.zombies.values()].map((z) => ({

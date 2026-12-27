@@ -339,6 +339,16 @@ tr.you { background: #ffffff0d; font-weight: 700; }
   box-shadow: 0 6px 18px #0008;
 }
 .loadout-slot.active .gun-icon { width: 5.6rem; justify-self: center; fill: #eef2f4; }
+.loadout-slot.grenade { width: 4.2rem; grid-auto-flow: column; gap: .3rem; padding: 0 .35rem; }
+.loadout-slot.grenade .grenade-icon { width: .85rem; fill: #9bd34a; }
+.loadout-slot.grenade b { font: 700 1.1rem/1 var(--display); font-variant-numeric: tabular-nums; color: #fff; }
+.loadout-slot.grenade kbd { font-size: .6rem; padding: .05em .35em; border-bottom-width: 2px; }
+.loadout-slot.grenade.empty .grenade-icon { fill: rgba(230,236,240,.3); }
+.loadout-slot.grenade.empty b { color: #a9b3b9; }
+.reload-prompt {
+  left: 50%; top: 56%; transform: translateX(-50%); font: 700 1rem/1 var(--display); letter-spacing: .04em;
+  color: #ffd27a; text-shadow: 0 0 8px rgba(0,0,0,.7); animation: pulse 1s infinite;
+}
 .loadout-ammo { display: flex; align-items: baseline; gap: .1rem; line-height: 1; }
 .loadout-ammo b { font: 700 1.55rem/1 var(--display); font-variant-numeric: tabular-nums; color: #fff; }
 .loadout-ammo span { font: 600 .82rem/1 var(--display); color: #a9b3b9; }

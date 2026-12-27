@@ -28,6 +28,7 @@ const ADS_POS = new THREE.Vector3(-RIFLE_SIGHT.x, -RIFLE_SIGHT.y, -0.22 - RIFLE_
 const ADS_ROT = new THREE.Euler(0, 0, 0, "YXZ");
 const VM_FOV = 64;
 const VM_ADS_FOV = 50;
+const THROW_MS = 650;
 /** World-space flash sits roughly where the barrel tip is on screen. */
 const WORLD_FLASH = new THREE.Vector3(0.12, -0.12, -0.8);
 
@@ -58,6 +59,8 @@ export class ViewModel {
   private rim = new THREE.DirectionalLight(0xcfd8ff, 0.5);
   private envTex: THREE.Texture;
   private lastShotHide = 0;
+  private throwFrom = -Infinity;
+  private hand = new THREE.Group();
 
   constructor(
     private world: THREE.PerspectiveCamera,
@@ -90,6 +93,14 @@ export class ViewModel {
     this.streak = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.26), flashMat);
     this.flare.visible = this.streak.visible = false;
     this.mountFlash();
+
+    const glove = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 0.1), new THREE.MeshStandardMaterial({ color: 0x23211e, roughness: 0.9 }));
+    const nade = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 8), new THREE.MeshStandardMaterial({ color: 0x3d4a2a, roughness: 0.6 }));
+    nade.scale.set(1, 1.25, 1);
+    nade.position.set(0, 0.04, -0.03);
+    this.hand.add(glove, nade);
+    this.hand.visible = false;
+    this.camera.add(this.hand);
   }
 
   private mountFlash() {
@@ -139,6 +150,11 @@ export class ViewModel {
     this.worldFlash.removeFromParent();
     this.flare.geometry.dispose();
     this.streak.geometry.dispose();
+    this.hand.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.geometry.dispose();
+      (o.material as THREE.Material).dispose();
+    });
     (this.flare.material as THREE.Material).dispose();
     disposeGunParts(this.parts.meshes);
     this.detachBody();
@@ -175,6 +191,10 @@ export class ViewModel {
 
   onReloadStart() {
     this.reloadAnim = 0;
+  }
+
+  onThrow(now: number) {
+    this.throwFrom = now;
   }
 
   update(m: ViewModelMotion) {
@@ -225,15 +245,26 @@ export class ViewModel {
     this.parts.mag.rotation.x = magDrop * 0.8;
     this.parts.bolt.position.z = 0.02 + rack;
 
+    // Throw: the rifle dips out of the way while the free hand lobs the grenade up and forward.
+    const tt = (now - this.throwFrom) / THROW_MS;
+    const throwing = visible && tt >= 0 && tt < 1;
+    const dip = throwing ? Math.sin(tt * Math.PI) : 0;
+    this.hand.visible = throwing && tt < 0.62;
+    if (this.hand.visible) {
+      const a = tt / 0.62;
+      this.hand.position.set(0.16 - a * 0.1, -0.2 + Math.sin(a * Math.PI) * 0.16, -0.32 - a * 0.22);
+      this.hand.rotation.set(-0.6 + a * 1.4, 0.2, 0);
+    }
+
     const sx = this.sway.x * steady;
     const sy = this.sway.y * steady;
     const pos = HIP_POS.clone().lerp(ADS_POS, this.adsBlend);
-    pos.x += bobX + sx + idleX - tilt * 0.03;
-    pos.y += bobY + sy + idleY - this.kick * 0.25 - tilt * 0.04 - (sprinting && moving ? 0.03 * hipWeight : 0);
+    pos.x += bobX + sx + idleX - tilt * 0.03 + dip * 0.04;
+    pos.y += bobY + sy + idleY - this.kick * 0.25 - tilt * 0.04 - (sprinting && moving ? 0.03 * hipWeight : 0) - dip * 0.2;
     pos.z += this.kick + recoil * 0.3;
 
     const rot = new THREE.Euler(
-      HIP_ROT.x + (ADS_ROT.x - HIP_ROT.x) * this.adsBlend + this.kickRot * 0.5 + recoil * 0.4 + bobY * 0.8 + tilt * 0.25,
+      HIP_ROT.x + (ADS_ROT.x - HIP_ROT.x) * this.adsBlend + this.kickRot * 0.5 + recoil * 0.4 + bobY * 0.8 + tilt * 0.25 - dip * 0.7,
       HIP_ROT.y + (ADS_ROT.y - HIP_ROT.y) * this.adsBlend + sx * 0.4 + sprintRoll * 0.6 * hipWeight,
       HIP_ROT.z + sprintRoll * hipWeight + sy * 0.5 + tilt * 0.55,
       "YXZ",

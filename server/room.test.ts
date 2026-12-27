@@ -205,7 +205,58 @@ test("bullets only hit zombies on the same floor and use up rounds", () => {
   a.f = 1;
   for (let i = 0; i < 4; i++) fire();
   assert.equal(a.kills, 1);
-  assert.equal(a.mags.pistol, 4);
+  assert.equal(a.mags.rifle, 22, "everyone starts with the AK-47");
+  assert.equal(a.mags.pistol, 12);
+});
+
+test("the server holds the AK-47 to its fire rate, even when shots are spammed", () => {
+  const { room, advance } = setup(["a"]);
+  room.handle("a", { t: "start" });
+  const a = room.players.get("a")!;
+  const shoot = () => room.handle("a", { t: "shoot", yaw: 0, pitch: 0, hits: [] });
+  assert.equal(a.gun, "rifle");
+  shoot();
+  shoot();
+  assert.equal(a.mags.rifle, 29, "a second shot in the same instant is rejected");
+  for (let i = 0; i < 20; i++) {
+    advance(50);
+    shoot();
+  }
+  // 1 s of 20 Hz spam at a 100 ms rifle: at most ~10 more rounds, never 20.
+  const fired = 30 - a.mags.rifle;
+  assert.ok(fired >= 10 && fired <= 12, `fired ${fired}`);
+  advance(1000);
+  const before = a.mags.rifle;
+  for (let i = 0; i < 5; i++) {
+    shoot();
+    advance(100);
+  }
+  assert.equal(before - a.mags.rifle, 5, "held fire at exactly 600 RPM is never dropped");
+});
+
+test("a grenade bursts after its fuse, hurts zombies in range only, and is used up", () => {
+  const { room, run } = setup(["a"]);
+  room.handle("a", { t: "start" });
+  const a = room.players.get("a")!;
+  room.zombies.clear();
+  const [cx, cz] = STARTS[0];
+  room["addZombie"]("intern", 0, [cx, cz], "dormant");
+  const far = spotsFor(0).find(([x, z]) => Math.hypot(toWorld(x) - a.x, toWorld(z) - a.z) > 12)!;
+  room["addZombie"]("intern", 0, far, "dormant");
+  const [near, away] = [...room.zombies.values()];
+  [a.x, a.z] = [near.x, near.z];
+  const awayHp = away.hp;
+  room.handle("a", { t: "grenade", yaw: 0, pitch: -1.5 });
+  room.handle("a", { t: "grenade", yaw: 0, pitch: -1.5 });
+  assert.equal(a.grenades, 1, "one throw per cooldown");
+  assert.equal(room.grenades.size, 1);
+  run(1, () => (a.hp = 100));
+  assert.ok(room.zombies.has(near.id), "fuse has not burnt down yet");
+  run(2, () => (a.hp = 100));
+  assert.equal(room.grenades.size, 0);
+  assert.ok(!room.zombies.has(near.id), "zombie at the blast is killed");
+  assert.equal(a.kills, 1);
+  assert.equal(away.hp, awayHp, "zombie outside the radius is untouched");
 });
 
 test("match uses a finite zombie pool in snapshots", () => {

@@ -1,6 +1,6 @@
 // Rules and message types shared by the server and the browser.
 import { AREA } from "./area";
-import { FLOORS, LOBBY_STREET_EXITS, STATIONS, STREET_DOOR_PAD, STREET_F, STREET_ROAD_PAD, STREET_TO_ENTER, Station, hasStation, lineOfSight, toWorld } from "./building";
+import { FLOORS, LOBBY_STREET_EXITS, STATIONS, STREET_DOOR_PAD, STREET_F, STREET_ROAD_PAD, STREET_TO_ENTER, Station, blocked, hasStation, lineOfSight, toWorld } from "./building";
 
 export { AREA, LOBBY_STREET_EXITS, STREET_DOOR_PAD, STREET_ROAD_PAD, STREET_TO_ENTER };
 import type { RoleId } from "./roles";
@@ -36,8 +36,59 @@ export const WEAPONS: Record<WeaponId, Weapon> = {
   pistol: { name: "Stapler Pistol", damage: 28, pellets: 1, spread: 0.006, interval: 220, mag: 12, reload: 1100, range: 45, auto: false },
   shotgun: { name: "Printer Jammer", damage: 20, pellets: 8, spread: 0.06, interval: 800, mag: 6, reload: 1900, range: 18, auto: false },
   smg: { name: "Reply-All SMG", damage: 20, pellets: 1, spread: 0.025, interval: 80, mag: 35, reload: 1500, range: 35, auto: true },
-  rifle: { name: "Deadline Rifle", damage: 45, pellets: 1, spread: 0.01, interval: 120, mag: 30, reload: 1800, range: 60, auto: true },
+  rifle: { name: "AK-47", damage: 34, pellets: 1, spread: 0.012, interval: 100, mag: 30, reload: 2000, range: 60, auto: true },
 };
+/** Everyone starts with the AK-47 and this many spare rounds; the pistol is the fallback. */
+export const START_GUN: WeaponId = "rifle";
+export const START_RESERVE = 90;
+
+export const GRENADE = {
+  start: 2, max: 3, fuseMs: 2500, cooldownMs: 900,
+  /** Full damage at the centre, falling to 30% at the edge. Zombies only — no friendly fire. */
+  radius: 6, damage: 220, noise: 30,
+  speed: 13, gravity: 20, size: 0.1,
+} as const;
+export interface GrenadeBody { x: number; y: number; z: number; vx: number; vy: number; vz: number }
+const CEILING = 2.9;
+
+/** Server and client both run this, so the grenade you see lands where the server blows it up. */
+export function throwGrenade(f: number, x: number, z: number, yaw: number, pitch: number): GrenadeBody {
+  const lob = Math.min(1.2, pitch + 0.22);
+  const dx = -Math.sin(yaw) * Math.cos(lob);
+  const dz = -Math.cos(yaw) * Math.cos(lob);
+  const sx = x + dx * 0.45;
+  const sz = z + dz * 0.45;
+  const clear = !blocked(f, sx, sz, GRENADE.size);
+  return {
+    x: clear ? sx : x, y: EYE - 0.15, z: clear ? sz : z,
+    vx: dx * GRENADE.speed, vy: Math.sin(lob) * GRENADE.speed, vz: dz * GRENADE.speed,
+  };
+}
+
+export function stepGrenade(f: number, g: GrenadeBody, dt: number) {
+  const steps = Math.max(1, Math.ceil(dt / 0.01));
+  const h = dt / steps;
+  const r = GRENADE.size;
+  for (let i = 0; i < steps; i++) {
+    g.vy -= GRENADE.gravity * h;
+    const nx = g.x + g.vx * h;
+    if (blocked(f, nx, g.z, r)) g.vx *= -0.45;
+    else g.x = nx;
+    const nz = g.z + g.vz * h;
+    if (blocked(f, g.x, nz, r)) g.vz *= -0.45;
+    else g.z = nz;
+    g.y += g.vy * h;
+    if (g.y < r) {
+      g.y = r;
+      g.vy = g.vy < -1 ? -g.vy * 0.35 : 0;
+      g.vx *= 0.94;
+      g.vz *= 0.94;
+    } else if (g.y > CEILING) {
+      g.y = CEILING;
+      if (g.vy > 0) g.vy *= -0.3;
+    }
+  }
+}
 
 export type ZombieKind = "intern" | "runner" | "stalker";
 export const ZOMBIES: Record<ZombieKind, { hp: number; speed: number; damage: number; every: number; scale: number }> = {
@@ -56,13 +107,14 @@ export interface PlayerSnap {
   status: PlayerStatus; wait: number; revive: number; kills: number;
   /** gun is the one you found; weapon is the one in your hands. The pistol never runs out of spare rounds. */
   gun: WeaponId | null; weapon: WeaponId; mag: number; ammo: number; reloading: boolean;
+  grenades: number;
 }
 export type ZombieState = "dormant" | "alert" | "hunt";
 
 export interface ZombieSnap {
   id: number; kind: ZombieKind; f: number; x: number; z: number; yaw: number; state: ZombieState;
 }
-export type ItemKind = "gun" | "ammo" | "medkit" | "card" | "drive";
+export type ItemKind = "gun" | "ammo" | "medkit" | "card" | "drive" | "grenade";
 export interface Item { id: number; kind: ItemKind; weapon?: WeaponId; f: number; x: number; z: number }
 export type { RoomSkin } from "./themes";
 
@@ -101,6 +153,8 @@ export type ServerMsg =
   | { t: "error"; message: string }
   | { t: "spawn"; f: number; x: number; z: number; yaw?: number }
   | { t: "shot"; id: string; weapon: WeaponId; yaw: number; pitch: number }
+  | ({ t: "nade"; id: number; f: number } & GrenadeBody)
+  | { t: "boom"; id: number; f: number; x: number; y: number; z: number }
   | { t: "hurt" }
   | { t: "kill"; name: string; kind: ZombieKind }
   | { t: "items"; items: Item[] }
@@ -127,6 +181,7 @@ export type ClientMsg =
   | { t: "move"; f: number; x: number; z: number; yaw: number; sprint?: boolean }
   | { t: "shoot"; yaw: number; pitch: number; hits: { id: number; head: boolean }[] }
   | { t: "reload" }
+  | { t: "grenade"; yaw: number; pitch: number }
   | { t: "use"; on: boolean };
 
 export type Use =
@@ -145,7 +200,7 @@ export function findUse(
   for (const p of players) if (p.status === "down" && away(p) < REVIVE_RANGE) return { kind: "revive", id: p.id };
   let item: Item | null = null;
   for (const i of items) {
-    if (i.kind === "ammo" || (i.kind === "medkit" && me.hp >= MAX_HP) || away(i) > REACH) continue;
+    if (i.kind === "ammo" || i.kind === "grenade" || (i.kind === "medkit" && me.hp >= MAX_HP) || away(i) > REACH) continue;
     if (!lineOfSight(me.f, me.x, me.z, i.x, i.z)) continue;
     if (!item || away(i) < away(item)) item = i;
   }

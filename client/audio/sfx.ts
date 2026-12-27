@@ -87,8 +87,20 @@ function layeredGun(vol: number, crackCut: number, tailCut: number, thump: numbe
   });
 }
 
+/** AK-47: low punch, sharp crack and a short room slap, detuned a little every shot so a spray never sounds looped. */
+function akShot(vol: number): boolean {
+  const j = () => 0.9 + Math.random() * 0.2;
+  return voice(0.32, (ctx, n, out) => {
+    osc(ctx, "square", 2100 * j(), 380, 0.018, vol * 0.16, out, 7000);
+    noise(ctx, n, 5200 * j(), 0.06, vol * 0.7, out, 5);
+    osc(ctx, "sine", 150 * j(), 38, 0.16, vol * 0.7, out, 500);
+    osc(ctx, "sawtooth", 95 * j(), 45, 0.09, vol * 0.18, out, 900);
+    noise(ctx, n, 1500 * j(), 0.28, vol * 0.3, out, 5);
+  });
+}
+
 export type SfxName =
-  | "pistol" | "shotgun" | "smg" | "rifle"
+  | "pistol" | "shotgun" | "smg" | "rifle" | "explosion" | "throw"
   | "hit" | "head" | "kill" | "hurt" | "reload" | "reloadMag" | "reloadSlide" | "empty" | "dry"
   | "pickup" | "ammo" | "medkit" | "card" | "gunPickup" | "power" | "door" | "elevator"
   | "stepTile" | "stepCarpet" | "stepWood" | "stepConcrete" | "step"
@@ -122,7 +134,20 @@ function playNamed(name: SfxName, volume: number): boolean {
     case "smg":
       return layeredGun(v, 6200, 3800, 260, 0.45, 0.1);
     case "rifle":
-      return layeredGun(v, 4500, 1800, 175, 0.6, 0.22);
+      return akShot(v);
+    case "explosion":
+      return voice(2.2, (ctx, n, out) => {
+        noise(ctx, n, 7000, 0.12, v * 0.9, out, 6);
+        osc(ctx, "sine", 85, 24, 1.1, v * 1.1, out, 260);
+        osc(ctx, "sawtooth", 60, 22, 0.7, v * 0.35, out, 500);
+        noise(ctx, n, 1400, 1.9, v * 0.55, out, 8);
+        noise(ctx, n, 300, 2.1, v * 0.4, out, 3);
+      });
+    case "throw":
+      return voice(0.3, (ctx, n, out) => {
+        osc(ctx, "square", 1600, 1200, 0.03, v * 0.05, out, 5000);
+        noise(ctx, n, 2600, 0.25, v * 0.12, out, 3);
+      });
     case "hit":
       return voice(0.06, (ctx, _, out) => {
         osc(ctx, "square", 1200, 720, 0.04, v * 0.08, out, 4000);

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import {
-  CARDS, COMPANIES, ClientMsg, EYE, Item, MAX_HP, PLAYER_RADIUS, PlayerSnap, STARTS, ServerMsg, Snapshot, STATIONS, STREET_F, Use, WEAPONS,
-  WeaponId, ZOMBIES, ZombieKind, findUse, slide, toWorld,
+  CARDS, COMPANIES, ClientMsg, EYE, GRENADE, GrenadeBody, Item, MAX_HP, PLAYER_RADIUS, PlayerSnap, STARTS, ServerMsg, Snapshot, STATIONS,
+  STREET_F, Use, WEAPONS, WeaponId, ZOMBIES, ZombieKind, findUse, slide, stepGrenade, toWorld,
 } from "../shared/game";
 import { disposeAudio, duckAmbience, play, playScare, setAmbienceStress, startAmbience } from "./sound";
 import { ZOMBIE_NAMES, pickLine, type TalkerId } from "../shared/zombieLines";
@@ -118,6 +118,14 @@ export class Game {
   private stride = 0;
   private firing = false;
   private lastShot = 0;
+  /** 0–1 heat from sustained fire: widens spread and steepens the kick, cools off once you let go. */
+  private spray = 0;
+  /** Pitch the recoil has added; eased back out when you stop firing. */
+  private climb = 0;
+  private lastThrow = 0;
+  private nades = new Map<number, { mesh: THREE.Mesh; body: GrenadeBody; f: number; until: number }>();
+  private nadeGeo = new THREE.SphereGeometry(0.07, 10, 8);
+  private boomLight = new THREE.PointLight(0xffa040, 0, 18, 1.6);
   private lastSend = 0;
   private nextGrowl = 0;
   private nextBeat = 0;
@@ -179,7 +187,7 @@ export class Game {
     this.torch.shadow.camera.near = 0.3;
     this.torch.shadow.bias = -0.002;
     this.torch.shadow.normalBias = 0.03;
-    this.scene.add(this.mateLight);
+    this.scene.add(this.mateLight, this.boomLight);
     this.scene.add(this.funLight);
     this.camera.add(this.torch, this.torch.target, this.dangerRim);
     this.dangerRim.position.set(0.15, -0.05, -0.4);
@@ -278,8 +286,15 @@ export class Game {
   private buildPickup(item: Item) {
     const group = new THREE.Group();
     const color: Record<Item["kind"], string> = {
-      gun: "#ffb04a", ammo: "#c9b458", medkit: "#ff6a5a", card: KEYCARD_CYAN, drive: "#5ec8ff",
+      gun: "#ffb04a", ammo: "#c9b458", medkit: "#ff6a5a", card: KEYCARD_CYAN, drive: "#5ec8ff", grenade: "#9bd34a",
     };
+    if (item.kind === "grenade") {
+      const nade = new THREE.Mesh(this.nadeGeo, this.mat(0x3d4a2a));
+      nade.scale.set(1.3, 1.6, 1.3);
+      nade.position.y = 0.12;
+      group.add(nade);
+      part(group, this.mat(0x8a8a80), [0.03, 0.05, 0.1], [0.05, 0.22, 0]);
+    }
     if (item.kind === "gun") buildPickupStapler(group, item.id);
     if (item.kind === "ammo") {
       part(group, this.mat(0x5b6238), [0.36, 0.2, 0.22], [0, 0.1, 0]);
@@ -432,10 +447,70 @@ export class Game {
         play(m.weapon, 0.3);
         break;
       }
+      case "nade": {
+        const mesh = new THREE.Mesh(this.nadeGeo, this.mat(0x3d4a2a));
+        mesh.scale.set(1, 1.25, 1);
+        mesh.position.set(m.x, m.y, m.z);
+        this.scene.add(mesh);
+        this.nades.set(m.id, {
+          mesh, f: m.f, body: { x: m.x, y: m.y, z: m.z, vx: m.vx, vy: m.vy, vz: m.vz }, until: performance.now() + GRENADE.fuseMs + 1500,
+        });
+        break;
+      }
+      case "boom":
+        this.removeNade(m.id);
+        if (m.f === this.f) this.explosion(m.x, m.y, m.z);
+        break;
       case "snap":
         this.applySnapshot(m);
         break;
     }
+  }
+
+  private removeNade(id: number) {
+    const n = this.nades.get(id);
+    if (!n) return;
+    this.scene.remove(n.mesh);
+    this.nades.delete(id);
+  }
+
+  private updateNades(dt: number, now: number) {
+    for (const [id, n] of this.nades) {
+      if (now > n.until) {
+        this.removeNade(id);
+        continue;
+      }
+      stepGrenade(n.f, n.body, dt);
+      n.mesh.position.set(n.body.x, n.body.y, n.body.z);
+      n.mesh.rotation.x += Math.hypot(n.body.vx, n.body.vz) * dt * 4;
+      n.mesh.visible = n.f === this.f;
+    }
+    this.boomLight.intensity *= Math.exp(-dt * 7);
+  }
+
+  private explosion(x: number, y: number, z: number) {
+    const at = new THREE.Vector3(x, Math.max(0.3, y), z);
+    this.fx.burst(at, 0xfff0b0, 40, 7);
+    this.fx.burst(at, 0xff7a1a, 60, 5);
+    this.fx.burst(at, 0x3a3632, 60, 3);
+    this.fx.burst(at, 0x1a1814, 30, 6);
+    this.boomLight.position.copy(at).setY(at.y + 0.6);
+    this.boomLight.intensity = 60;
+    this.gfx.pulseMuzzle(performance.now());
+    const d = Math.hypot(x - this.x, z - this.z);
+    this.shake = Math.min(1.2, this.shake + Math.max(0, 1.2 - d / 16));
+    play("explosion", Math.max(0.25, 1 - d / 40));
+    duckAmbience(600);
+  }
+
+  private throwGrenade() {
+    const me = this.me;
+    const now = performance.now();
+    if (!this.playing || me?.status !== "up" || me.grenades <= 0 || now - this.lastThrow < GRENADE.cooldownMs) return;
+    this.lastThrow = now;
+    this.send({ t: "grenade", yaw: this.yaw, pitch: this.pitch });
+    this.vm.onThrow(now);
+    play("throw");
   }
 
   /** Swaps in another floor and clears everything that belonged to the old one. */
@@ -746,6 +821,8 @@ export class Game {
       const aim = 1 - this.vm.adsAmount() * 0.35;
       this.yaw -= e.movementX * 0.0022 * aim;
       this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - e.movementY * 0.0022 * aim));
+      // Pulling down against the climb counts as recovering it, so letting go doesn't overshoot.
+      if (e.movementY > 0) this.climb = Math.max(0, this.climb - e.movementY * 0.0022 * aim);
     }, { signal });
     this.canvas.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
     document.addEventListener("mousedown", (e) => {
@@ -765,6 +842,7 @@ export class Game {
       if (e.repeat) return;
       this.keys.add(e.code);
       if (e.code === "KeyR") this.reload();
+      if (e.code === "KeyG") this.throwGrenade();
       if (e.code === "KeyV") {
         this.thirdPerson = !this.thirdPerson;
         this.setHud({ thirdPerson: this.thirdPerson && !this.aiming });
@@ -823,20 +901,31 @@ export class Game {
       this.lastShot = now;
       return this.reload();
     }
-    this.lastShot = now;
+    // Held fire stays on the weapon's cadence instead of drifting to the next frame after each interval.
+    this.lastShot = now - this.lastShot < w.interval * 1.5 ? this.lastShot + w.interval : now;
     this.outbreakNoise = Math.min(12, this.outbreakNoise + 1.2);
     this.mag--;
     const ads = this.vm.adsAmount();
+    const auto = w.auto;
     this.recoil = Math.min(0.13, this.recoil + (this.weapon === "shotgun" ? 0.11 : 0.045) * (1 - ads * 0.35));
     this.shake = Math.min(1, this.shake + (this.weapon === "shotgun" ? 0.3 : 0.07));
-    this.vm.onShot(now, this.weapon === "shotgun" ? 1.4 : 1);
+    if (auto) {
+      // Spray climbs: the first rounds go where you aim, then the muzzle walks up with a little sideways wander.
+      const kick = (0.006 + this.spray * 0.014) * (1 - ads * 0.5);
+      this.pitch = Math.min(1.5, this.pitch + kick);
+      this.climb += kick;
+      this.yaw += (Math.random() - 0.5) * this.spray * 0.012 * (1 - ads * 0.5);
+      this.spray = Math.min(1, this.spray + 0.11);
+    }
+    this.vm.onShot(now, this.weapon === "shotgun" ? 1.4 : 1 + this.spray * 0.4);
     this.gfx.pulseMuzzle(now);
     play(this.weapon);
     duckAmbience(90);
 
     this.camera.updateMatrixWorld();
     const muzzle = this.vm.muzzleWorldPosition();
-    const spreadMul = 1 - ads * 0.55;
+    if (auto) this.fx.burst(muzzle.clone().add(new THREE.Vector3(0.06, 0.04, 0.3).applyQuaternion(this.camera.quaternion)), 0xd9a441, 1, 1.4);
+    const spreadMul = (1 - ads * 0.55) * (1 + this.spray * (2.2 - ads * 1.4));
     const targets: THREE.Object3D[] = [...this.world.solids];
     for (const a of this.zombies.values()) {
       a.group.updateMatrixWorld();
@@ -880,6 +969,7 @@ export class Game {
     this.outbreakNoise = Math.max(0, this.outbreakNoise - dt * 0.55);
     this.movePlayer(dt);
     if (this.firing && WEAPONS[this.weapon].auto) this.tryShoot();
+    this.updateNades(dt, now);
     this.updateUse();
     this.spinKeycards(now);
     this.updateBeacon();
@@ -949,6 +1039,13 @@ export class Game {
     }
     this.recoil = Math.max(0, this.recoil - dt * 0.45);
     this.shake = Math.max(0, this.shake - dt * 2.2);
+    const holding = this.firing && WEAPONS[this.weapon].auto && this.mag > 0;
+    if (!holding) {
+      this.spray = Math.max(0, this.spray - dt * 2.5);
+      const back = this.climb * Math.min(1, dt * 6);
+      this.climb -= back;
+      this.pitch = Math.max(-1.5, this.pitch - back);
+    }
   }
 
   private placeCamera(now: number) {
