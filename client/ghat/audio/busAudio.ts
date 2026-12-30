@@ -1,5 +1,7 @@
 /** Ghat Express sound: its own AudioContext, everything synthesised, nothing shared with Deadshift. */
 
+import { AmbientAudio, type AmbientState } from "./ambient";
+
 export interface Volumes { master: number; engine: number; music: number }
 
 // Bhupali-style major pentatonic on D: Sa Re Ga Pa Dha.
@@ -21,7 +23,7 @@ export class BusAudio {
   private noise: AudioBuffer;
   private eng: Engine;
   private wind: { g: GainNode; f: BiquadFilterNode };
-  private rain: GainNode;
+  private ambient: AmbientAudio;
   private tyre: GainNode;
   private scrape: GainNode;
   private horn: { gains: GainNode; oscs: OscillatorNode[] } | null = null;
@@ -33,7 +35,6 @@ export class BusAudio {
   private degree = 0;
   private droneNext = 0;
   private droneStep = 0;
-  private wildTimer = 0;
   private rainAmt = 0;
   private lastBrake = false;
   private brakeHeld = 0;
@@ -88,12 +89,7 @@ export class BusAudio {
 
     this.wind = { f: this.noiseChain("bandpass", 500, 0.6), g: this.gain(0, this.amb) };
     this.wind.f.connect(this.wind.g);
-    const rf = this.noiseChain("highpass", 900, 0.7);
-    const rl = ctx.createBiquadFilter();
-    rl.type = "lowpass";
-    rl.frequency.value = 7000;
-    this.rain = this.gain(0, this.amb);
-    rf.connect(rl).connect(this.rain);
+    this.ambient = new AmbientAudio(ctx, this.amb);
     this.tyre = this.gain(0, this.sfx);
     this.noiseChain("bandpass", 1100, 6).connect(this.tyre);
     this.scrape = this.gain(0, this.sfx);
@@ -185,7 +181,6 @@ export class BusAudio {
     const sp = Math.abs(o.speed);
     this.wind.g.gain.setTargetAtTime(live * (0.02 + Math.min(1, sp / 25) * 0.16), t, 0.3);
     this.wind.f.frequency.setTargetAtTime(300 + sp * 22, t, 0.3);
-    this.rain.gain.setTargetAtTime(live * o.rain * 0.28, t, 0.5);
     this.tyre.gain.setTargetAtTime(live * o.slip * Math.min(1, sp / 8) * 0.18, t, 0.05);
     this.scrape.gain.setTargetAtTime(live * o.scrape * 0.22, t, 0.04);
 
@@ -196,14 +191,6 @@ export class BusAudio {
     this.lastBrake = o.brake;
 
     this.rainAmt = o.rain;
-    this.wildTimer -= o.dt;
-    if (this.wildTimer <= 0 && !o.paused) {
-      this.wildTimer = 0.6 + Math.random() * 2.2;
-      if (o.rain < 0.3) {
-        if (o.day > 0.5 && Math.random() < 0.6) this.bird();
-        else if (o.day < 0.4) this.cricket();
-      }
-    }
   }
 
   private env(g: GainNode, t: number, a: number, peak: number, d: number) {
@@ -299,48 +286,17 @@ export class BusAudio {
     this.horn = null;
   }
 
-  private bird() {
-    const t = this.ctx.currentTime;
-    const n = 2 + Math.floor(Math.random() * 4);
-    const base = 2600 + Math.random() * 2200;
-    const pan = this.ctx.createStereoPanner();
-    pan.pan.value = Math.random() * 2 - 1;
-    pan.connect(this.amb);
-    for (let i = 0; i < n; i++) {
-      const o = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      const st = t + i * (0.09 + Math.random() * 0.06);
-      o.frequency.setValueAtTime(base, st);
-      o.frequency.exponentialRampToValueAtTime(base * (Math.random() < 0.5 ? 1.4 : 0.7), st + 0.07);
-      o.connect(g).connect(pan);
-      this.env(g, st, 0.01, 0.025, 0.07);
-      o.start(st);
-      o.stop(st + 0.12);
-    }
+  /** Rain, wildlife, villages, waterfalls and thunder around the listener. */
+  updateWorld(s: AmbientState) {
+    if (!this.stopped) this.ambient.update(s);
   }
 
-  private cricket() {
-    const t = this.ctx.currentTime;
-    const pan = this.ctx.createStereoPanner();
-    pan.pan.value = Math.random() * 2 - 1;
-    pan.connect(this.amb);
-    const o = this.ctx.createOscillator();
-    o.frequency.value = 4300 + Math.random() * 600;
-    const am = this.ctx.createGain();
-    am.gain.value = 0;
-    const lfo = this.ctx.createOscillator();
-    lfo.type = "square";
-    lfo.frequency.value = 28 + Math.random() * 8;
-    const lg = this.ctx.createGain();
-    lg.gain.value = 0.5;
-    lfo.connect(lg).connect(am.gain);
-    const g = this.gain(0, pan);
-    o.connect(am).connect(g);
-    this.env(g, t, 0.05, 0.02, 0.6 + Math.random() * 0.6);
-    o.start(t);
-    lfo.start(t);
-    o.stop(t + 1.4);
-    lfo.stop(t + 1.4);
+  setAmbience(v: number) {
+    this.ambient.setVolume(v);
+  }
+
+  thunder(distanceM: number) {
+    if (!this.stopped) this.ambient.thunder(distanceM);
   }
 
   /** Bansuri-ish voice: sine + soft triangle, delayed vibrato, breathy onset, into the reverb. */
@@ -446,6 +402,7 @@ export class BusAudio {
     this.stopped = true;
     if (this.musicTimer !== null) window.clearInterval(this.musicTimer);
     this.musicTimer = null;
+    this.ambient.dispose();
     void this.ctx.close().catch(() => {});
   }
 }

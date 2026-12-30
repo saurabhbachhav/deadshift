@@ -29,6 +29,15 @@ export class Atmosphere {
   mist = 0;
   wet = 0;
   night = 0;
+  /** Under cover (in a tunnel): no rain falls around the camera. */
+  sheltered = false;
+  /** Current lightning brightness 0..~1.4. */
+  flash = 0;
+  /** Distances (m) of strikes since last drained, for thunder. */
+  strikes: number[] = [];
+  private boltTimer = 10;
+  private flashT = 10;
+  private flashPeak = 0;
   sunDir = new THREE.Vector3();
   sunCol = new THREE.Color();
   amb = new THREE.Color();
@@ -158,12 +167,30 @@ export class Atmosphere {
     this.fog.far = lerp(lerp(this.fogFar, this.fogFar * 0.55, this.rain), 150, this.mist);
 
     this.renderer.toneMappingExposure = lerp(0.85, 0.5, day) * lerp(1, 1.25, overcast * day);
+
+    // Monsoon storms: lightning every few seconds to half a minute, its thunder queued by distance.
+    this.boltTimer -= dt;
+    if (this.rain > 0.6 && this.boltTimer <= 0) {
+      this.boltTimer = 5 + Math.random() * 20;
+      const d = 300 + Math.random() * 6000;
+      this.strikes.push(d);
+      this.flashPeak = clamp(1.6 - d / 4000, 0.25, 1.4);
+      this.flashT = 0;
+    }
+    this.flashT += dt;
+    const ft = this.flashT;
+    const flicker = ft < 0.07 ? 1 : ft < 0.13 ? 0.15 : ft < 0.2 ? 0.75 : Math.exp(-(ft - 0.2) * 10);
+    this.flash = this.rain > 0.1 ? this.flashPeak * flicker : 0;
+    if (this.flash > 0.01) {
+      this.hemi.intensity += this.flash * 2.5;
+      this.renderer.toneMappingExposure *= 1 + this.flash * 0.5;
+    }
     (this.stars.material as THREE.PointsMaterial).opacity = clamp(this.night * 1.2 - 0.2, 0, 1) * (1 - overcast);
     this.stars.position.copy(cam);
 
     const rm = this.rainLines.material as THREE.LineBasicMaterial;
     rm.opacity = this.rain * lerp(0.18, 0.45, day);
-    this.rainLines.visible = this.rain > 0.02;
+    this.rainLines.visible = this.rain > 0.02 && !this.sheltered;
     if (this.rainLines.visible) {
       const fall = 24 * dt;
       const drift = 2.2 * dt;

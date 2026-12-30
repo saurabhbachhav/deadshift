@@ -1,4 +1,5 @@
 import { clamp, fbm, lerp, smoothstep, valueNoise } from "../core/noise";
+import { carveRivers } from "./rivers";
 
 /**
  * World frame: x east, z south (north is -z), y up, metres.
@@ -35,10 +36,15 @@ export function escarpmentT(x: number, z: number): number {
 }
 
 /**
- * Terrain before any road is cut into it. Pure and deterministic so physics, rendering
- * and tests agree on every point of the world.
+ * Terrain before any road is cut into it, rivers and waterfalls included. Pure and
+ * deterministic so physics, rendering and tests agree on every point of the world.
  */
 export function rawHeight(x: number, z: number): number {
+  return carveRivers(x, z, baseHeight(x, z));
+}
+
+/** The relief before rivers carve their valleys. */
+export function baseHeight(x: number, z: number): number {
   const T = escarpmentT(x, z);
   const cx = coastX(z);
   const inland = smoothstep(cx - 100, cx + 1600, x);

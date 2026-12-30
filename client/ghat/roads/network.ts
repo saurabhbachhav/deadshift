@@ -1,5 +1,6 @@
 import { clamp, wrapPi } from "../core/noise";
 import { rawHeight, WORLD_HALF } from "../world/layout";
+import { riverAt } from "../world/rivers";
 
 export type RoadKind = "highway" | "ghat" | "village" | "dirt";
 
@@ -24,6 +25,24 @@ export const KINDS: Record<RoadKind, KindSpec> = {
 };
 
 export const SPACING = 4;
+
+export const STRUCT_NONE = 0;
+export const STRUCT_BRIDGE = 1;
+export const STRUCT_TUNNEL = 2;
+/** Clear height inside tunnels, road surface to crown. */
+export const TUNNEL_HEIGHT = 6.4;
+/** Half width of a tunnel bore at the road surface. */
+export function tunnelHalfWidth(r: Road): number {
+  return r.spec.hw + r.spec.shoulder + 0.8;
+}
+/** Half width of a bridge deck between the railings. */
+export function bridgeHalfWidth(r: Road): number {
+  return r.flat - 0.15;
+}
+/** Fills deeper than this become bridges; cuts deeper than TUNNEL_CUT (over TUNNEL_MIN samples) become tunnels. */
+const BRIDGE_FILL = 12;
+const TUNNEL_CUT = 36;
+const TUNNEL_MIN = 20;
 /** How far a road reshapes the land around it (embankments, cuttings). */
 export const INFLUENCE = 52;
 const CELL = 32;
@@ -59,6 +78,8 @@ export class Road {
   /** Parapet on the left (+lateral) / right (-lateral) edge. */
   readonly parL: Uint8Array;
   readonly parR: Uint8Array;
+  /** Structure under each sample: STRUCT_NONE, STRUCT_BRIDGE or STRUCT_TUNNEL. */
+  readonly struct: Uint8Array;
   readonly spec: KindSpec;
   readonly length: number;
 
@@ -75,6 +96,7 @@ export class Road {
     this.s = new Float64Array(n);
     this.parL = new Uint8Array(n);
     this.parR = new Uint8Array(n);
+    this.struct = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
       this.x[i] = rs[i].x;
       this.z[i] = rs[i].z;
@@ -162,6 +184,7 @@ export class RoadNet {
       this.roads.push(road);
       this.index();
     }
+    for (const r of this.roads) this.markStructures(r);
     for (const r of this.roads) this.markParapets(r);
     this.placeKmStones();
   }
@@ -170,6 +193,7 @@ export class RoadNet {
     const n = r.n;
     const raw = new Float64Array(n);
     for (let i = 0; i < n; i++) raw[i] = Math.max(rawHeight(r.x[i], r.z[i]), 2.5);
+    const floor = this.levelRiverCrossings(r, raw);
     // Two box-filter passes give a gently varying target profile.
     let cur = raw;
     for (let pass = 0; pass < 2; pass++) {
@@ -198,12 +222,92 @@ export class RoadNet {
     }
     const g = new Float64Array(n);
     for (let i = 0; i < n; i++) g[i] = r.spec.grade * (Math.abs(r.k[i]) > 1 / 32 ? 0.55 : 1) * SPACING;
+    for (let i = 0; i < n; i++) if (!pinned[i]) y[i] = Math.max(y[i], floor[i]);
     for (let pass = 0; pass < 2; pass++) {
-      for (let i = 1; i < n; i++) if (!pinned[i]) y[i] = clamp(y[i], y[i - 1] - g[i], y[i - 1] + g[i]);
-      for (let i = n - 2; i >= 0; i--) if (!pinned[i]) y[i] = clamp(y[i], y[i + 1] - g[i], y[i + 1] + g[i]);
+      for (let i = 1; i < n; i++) if (!pinned[i]) y[i] = Math.max(clamp(y[i], y[i - 1] - g[i], y[i - 1] + g[i]), floor[i]);
+      for (let i = n - 2; i >= 0; i--) if (!pinned[i]) y[i] = Math.max(clamp(y[i], y[i + 1] - g[i], y[i + 1] + g[i]), floor[i]);
     }
     // Roads never sit below the sea; low causeways stay a little above high tide.
     for (let i = 0; i < n; i++) y[i] = Math.max(y[i], 2.2);
+  }
+
+  /** Across a river the target profile spans bank to bank, high enough to clear the monsoon flood. */
+  private levelRiverCrossings(r: Road, raw: Float64Array): Float64Array {
+    const n = r.n;
+    const floor = new Float64Array(n).fill(-Infinity);
+    const wet = new Uint8Array(n);
+    const water = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const h = riverAt(r.x[i], r.z[i]);
+      if (h && h.d < h.halfW + 14) {
+        wet[i] = 1;
+        water[i] = h.waterY;
+      }
+    }
+    const margin = 6;
+    for (let i = 0; i < n; i++) {
+      if (!wet[i]) continue;
+      let j = i;
+      let top = water[i];
+      while (j + 1 < n && wet[j + 1]) top = Math.max(top, water[++j]);
+      const a = Math.max(0, i - margin);
+      const b = Math.min(n - 1, j + margin);
+      const deck = top + 5.5;
+      const ya = raw[a];
+      const yb = raw[b];
+      for (let k = a; k <= b; k++) {
+        const t = b > a ? (k - a) / (b - a) : 0;
+        raw[k] = Math.max(ya + (yb - ya) * t, deck);
+      }
+      for (let k = i; k <= j; k++) floor[k] = deck;
+      i = j;
+    }
+    return floor;
+  }
+
+  /** Bridges over deep fills and rivers, tunnels through deep cuttings — paved roads only. */
+  private markStructures(r: Road) {
+    if (r.kind === "dirt") return;
+    const n = r.n;
+    const bridge = new Uint8Array(n);
+    const tunnel = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      const g = rawHeight(r.x[i], r.z[i]);
+      const river = riverAt(r.x[i], r.z[i]);
+      const overWater = !!river && river.d < river.halfW + 3;
+      bridge[i] = r.y[i] - g > BRIDGE_FILL || overWater ? 1 : 0;
+      tunnel[i] = g - r.y[i] > TUNNEL_CUT ? 1 : 0;
+    }
+    fillRuns(bridge, 4, 1);
+    fillRuns(bridge, 4, 0);
+    fillRuns(tunnel, 8, 1);
+    // Portals sit on gentle curves, with a straight run-in, never on a hairpin.
+    for (let i = 0; i < n; i++) {
+      if (!tunnel[i]) continue;
+      let j = i;
+      while (j + 1 < n && tunnel[j + 1]) j++;
+      const bent = (k: number) => {
+        for (let m = Math.max(0, k - 8); m <= Math.min(n - 1, k + 8); m++) if (Math.abs(r.k[m]) > 1 / 70) return true;
+        return false;
+      };
+      // ...and only where there is solid rock over the crown.
+      const covered = (k: number) => rawHeight(r.x[k], r.z[k]) - r.y[k] > TUNNEL_HEIGHT + 5;
+      let a = i;
+      let b = j;
+      while (a <= b && (bent(a) || !covered(a))) tunnel[a++] = 0;
+      while (b >= a && (bent(b) || !covered(b))) tunnel[b--] = 0;
+      i = j;
+    }
+    fillRuns(tunnel, TUNNEL_MIN, 0);
+    // Keep junction mouths at grade.
+    for (const end of [0, n - 1]) {
+      for (let k = 0; k < 6; k++) {
+        const i = end === 0 ? k : n - 1 - k;
+        bridge[i] = 0;
+        tunnel[i] = 0;
+      }
+    }
+    for (let i = 0; i < n; i++) r.struct[i] = tunnel[i] ? STRUCT_TUNNEL : bridge[i] ? STRUCT_BRIDGE : STRUCT_NONE;
   }
 
   /** Parapets wherever the land falls away beside a paved road, joined into continuous runs. */
@@ -211,6 +315,10 @@ export class RoadNet {
     if (!r.spec.parapets) return;
     for (const [side, arr] of [[1, r.parL], [-1, r.parR]] as const) {
       for (let i = 0; i < r.n; i++) {
+        if (r.struct[i] !== STRUCT_NONE) {
+          arr[i] = 0;
+          continue;
+        }
         let drop = 0;
         for (const off of [3, 8]) {
           const p = r.point(i, side * (r.flat + off));
@@ -281,9 +389,9 @@ export class RoadNet {
 
   /**
    * Visits every road segment within INFLUENCE of (x, z). The callback gets the projection
-   * onto that segment; return true to stop early.
+   * onto that segment (t clamped to it, tRaw not); return true to stop early.
    */
-  forEachNear(x: number, z: number, cb: (road: Road, i: number, t: number, lateral: number, dist: number) => boolean | void) {
+  forEachNear(x: number, z: number, cb: (road: Road, i: number, t: number, lateral: number, dist: number, tRaw: number) => boolean | void) {
     const cx = cellOf(x);
     const cz = cellOf(z);
     if (cx < 0 || cz < 0 || cx >= GRID || cz >= GRID) return;
@@ -297,14 +405,15 @@ export class RoadNet {
       const dx = r.x[i + 1] - ax;
       const dz = r.z[i + 1] - az;
       const len2 = dx * dx + dz * dz || 1;
-      const t = clamp(((x - ax) * dx + (z - az) * dz) / len2, 0, 1);
+      const tRaw = ((x - ax) * dx + (z - az) * dz) / len2;
+      const t = clamp(tRaw, 0, 1);
       const px = x - (ax + dx * t);
       const pz = z - (az + dz * t);
       const dist = Math.hypot(px, pz);
       if (dist > INFLUENCE) continue;
       // Left normal of the segment is (dz, -dx) / len.
       const lateral = (px * dz - pz * dx) >= 0 ? dist : -dist;
-      if (cb(r, i, t, lateral, dist)) return;
+      if (cb(r, i, t, lateral, dist, tRaw)) return;
     }
   }
 

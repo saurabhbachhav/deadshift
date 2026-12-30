@@ -1,5 +1,13 @@
 import * as THREE from "three";
-import type { Road, RoadKind, RoadNet } from "./network";
+import { type Road, type RoadKind, type RoadNet, STRUCT_TUNNEL } from "./network";
+
+/** Daylight reaching sample i: 1 in the open, fading to a dim floor a few metres into a tunnel. */
+export function tunnelShade(r: Road, i: number): number {
+  if (r.struct[i] !== STRUCT_TUNNEL) return 1;
+  let d = 0;
+  while (d < 12 && r.struct[i - d - 1] === STRUCT_TUNNEL && r.struct[i + d + 1] === STRUCT_TUNNEL) d++;
+  return 1 - 0.8 * Math.min(1, d / 6);
+}
 
 const PIECE = 48;
 
@@ -102,6 +110,7 @@ export class RoadView {
       const frac = r ? r.spec.hw / r.flat : 0.75;
       const mat = new THREE.MeshStandardMaterial({
         map: roadTexture(kind, frac),
+        vertexColors: true,
         roughness: kind === "dirt" ? 0.98 : 0.86,
         metalness: 0,
         polygonOffset: true,
@@ -135,14 +144,17 @@ export class RoadView {
       const rows = end - start + 1;
       const pos = new Float32Array(rows * lats.length * 3);
       const uv = new Float32Array(rows * lats.length * 2);
+      const col = new Float32Array(rows * lats.length * 3);
       const idx: number[] = [];
       for (let k = 0; k < rows; k++) {
         const i = start + k;
         const h = r.h[i];
         const c = Math.cos(h);
         const s = Math.sin(h);
+        const shade = tunnelShade(r, i);
         lats.forEach((l, j) => {
           const o = k * lats.length + j;
+          col[o * 3] = col[o * 3 + 1] = col[o * 3 + 2] = shade;
           const drop = Math.abs(l) > hw ? 0.06 * (Math.abs(l) - hw) : 0;
           pos[o * 3] = r.x[i] + c * l;
           pos[o * 3 + 1] = r.y[i] - drop + 0.04;
@@ -156,13 +168,15 @@ export class RoadView {
             const b = a + 1;
             const cc = a + lats.length;
             const d = cc + 1;
-            idx.push(a, b, cc, b, d, cc);
+            // Counter-clockwise seen from above (b is to the left of a, cc ahead of it).
+            idx.push(a, cc, b, b, cc, d);
           }
         }
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
       g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+      g.setAttribute("color", new THREE.BufferAttribute(col, 3));
       g.setIndex(idx);
       g.computeVertexNormals();
       g.computeBoundingSphere();

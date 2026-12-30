@@ -22,10 +22,17 @@ const ARCH_CY = 0.5;
 const LENGTH = FRONT_Z - REAR_Z;
 
 /** Openings are in profile coordinates (≈ world y / z). Glass meshes elsewhere must match these. */
-export const WINDSCREEN = { bottom: 1.47, top: 2.7, halfW: 1.08, lineBottom: 1.4, lineTop: 2.74, rake: 0.15 } as const;
+export const WINDSCREEN = {
+  bottom: 1.47,
+  top: 2.7,
+  halfW: 1.08,
+  lineBottom: 1.4,
+  lineTop: 2.74,
+  rake: 0.15,
+  boardBar: 2.5,
+} as const;
 export const WINDOW_BAND = { bottom: 1.8, top: 2.6 } as const;
 export const REAR_WINDOW = { bottom: 1.85, top: 2.55, halfW: 0.7 } as const;
-export const DESTINATION_BOARD = { bottom: 2.765, top: 2.955, halfW: 0.88 } as const;
 const SIDE_WINDOWS = { start: -5.38, end: 3.92, count: 9 } as const;
 
 const RED = "#c8201e";
@@ -309,6 +316,31 @@ class Painter {
     ctx.fillText(str, this.fx(a), this.fy(b), maxW);
   }
 
+  /** Multi-colour words on one line, centred and scaled down to fit maxW metres. */
+  wordsCentered(words: [string, string][], a: number, b: number, hM: number, maxW: number): void {
+    const ctx = this.ctx;
+    let px = hM * this.sy;
+    ctx.font = `900 ${px}px ${LATIN_FONT}`;
+    const gap = px * 0.35;
+    const widths = words.map(([w]) => ctx.measureText(w).width);
+    const total = widths.reduce((s, w) => s + w, 0) + gap * (words.length - 1);
+    const scale = Math.min(1, (maxW * this.sx) / total);
+    px *= scale;
+    ctx.font = `900 ${px}px ${LATIN_FONT}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = px * 0.14;
+    ctx.strokeStyle = "#fff";
+    let x = this.fx(a) - (total * scale) / 2;
+    words.forEach(([w, color], i) => {
+      ctx.strokeText(w, x, this.fy(b));
+      ctx.fillStyle = color;
+      ctx.fillText(w, x, this.fy(b));
+      x += (widths[i] + gap) * scale;
+    });
+  }
+
   gradientY(b0: number, b1: number, c0: string, c1: string): CanvasGradient {
     const g = this.ctx.createLinearGradient(0, this.fy(b0), 0, this.fy(b1));
     g.addColorStop(0, c0);
@@ -469,20 +501,21 @@ function paintFront(ctx: CanvasRenderingContext2D): void {
   // Windscreen surround, opening and centre pillar.
   p.rrect(-1.13, 1.13, WINDSCREEN.bottom - 0.05, WINDSCREEN.top + 0.05, 0.08, RUBBER);
   p.hole(-WINDSCREEN.halfW, WINDSCREEN.halfW, WINDSCREEN.bottom, WINDSCREEN.top, 0.06);
-  p.rect(-0.03, 0.03, WINDSCREEN.bottom - 0.01, WINDSCREEN.top + 0.01, RUBBER);
-  p.rrect(-0.92, 0.92, DESTINATION_BOARD.bottom - 0.01, DESTINATION_BOARD.top + 0.02, 0.03, "#0b0b0b");
+  // Centre pillar stops at the bar under the destination-board compartment.
+  p.rect(-0.03, 0.03, WINDSCREEN.bottom - 0.01, WINDSCREEN.boardBar + 0.01, RUBBER);
+  p.rect(-WINDSCREEN.halfW, WINDSCREEN.halfW, WINDSCREEN.boardBar - 0.012, WINDSCREEN.boardBar + 0.012, RUBBER);
   // Grille.
-  p.rrect(-0.44, 0.44, 0.94, 1.33, 0.04, CHROME);
-  p.rect(-0.41, 0.41, 0.97, 1.3, "#1b1b1b");
-  for (let k = 0; k < 6; k++) p.rect(-0.41, 0.41, 1.0 + k * 0.05, 1.0 + k * 0.05 + 0.016, "#b9b9b6");
-  p.emblem(0, 1.16, 0.09);
+  p.rrect(-0.44, 0.44, 0.94, 1.25, 0.04, CHROME);
+  p.rect(-0.41, 0.41, 0.97, 1.22, "#1b1b1b");
+  for (let k = 0; k < 5; k++) p.rect(-0.41, 0.41, 0.995 + k * 0.045, 0.995 + k * 0.045 + 0.016, "#b9b9b6");
+  p.emblem(0, 1.095, 0.08);
   // Headlamp housings (lenses and bezels are 3D).
   p.rrect(0.48, 1.17, 0.9, 1.14, 0.06, RUBBER);
   p.rrect(-1.17, -0.48, 0.9, 1.14, 0.06, RUBBER);
   plate(p, 0.8, 0.92);
-  p.text("GHAT EXPRESS", 0, 1.5, 0.12, CREAM, { stroke: RED_DARK, maxW: 1.6 });
-  p.text("4127", -0.85, 1.32, 0.09, WHITE, { stroke: RED_DARK });
-  p.text("4127", 0.85, 1.32, 0.09, WHITE, { stroke: RED_DARK });
+  p.text("GHAT EXPRESS", 0, 1.33, 0.1, CREAM, { stroke: RED_DARK, maxW: 1.2 });
+  p.text("4127", -0.85, 1.29, 0.08, WHITE, { stroke: RED_DARK });
+  p.text("4127", 0.85, 1.29, 0.08, WHITE, { stroke: RED_DARK });
 }
 
 function paintRear(ctx: CanvasRenderingContext2D): void {
@@ -494,9 +527,17 @@ function paintRear(ctx: CanvasRenderingContext2D): void {
   // Truck-art panel.
   p.rrect(-0.68, 0.68, 1.26, 1.64, 0.06, RED_DARK);
   p.rrect(-0.66, 0.66, 1.28, 1.62, 0.05, CREAM);
-  p.text("HORN", -0.4, 1.45, 0.12, "#1f4fb5", { stroke: "#fff" });
-  p.text("OK", -0.05, 1.45, 0.12, "#11843a", { stroke: "#fff" });
-  p.text("PLEASE", 0.36, 1.45, 0.12, "#c0157a", { stroke: "#fff" });
+  p.wordsCentered(
+    [
+      ["HORN", "#1f4fb5"],
+      ["OK", "#11843a"],
+      ["PLEASE", "#c0157a"],
+    ],
+    0,
+    1.45,
+    0.11,
+    1.0,
+  );
   for (const s of [-1, 1]) {
     for (let k = 0; k < 5; k++) {
       const ang = (k / 5) * Math.PI * 2;

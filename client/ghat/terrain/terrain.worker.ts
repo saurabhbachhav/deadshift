@@ -51,5 +51,6 @@ scope.onmessage = (e) => {
   }
   const transfer: Transferable[] = [data.positions.buffer, data.normals.buffer, data.colors.buffer, data.uvs.buffer];
   if (trees) transfer.push(trees.buffer);
+  if (data.indices) transfer.push(data.indices.buffer);
   scope.postMessage({ type: "chunk", id: req.id, data, trees }, transfer);
 };

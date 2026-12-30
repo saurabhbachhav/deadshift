@@ -1,7 +1,8 @@
-import type { RoadNet } from "../roads/network";
+import { bridgeHalfWidth, type RoadNet, STRUCT_BRIDGE, STRUCT_NONE, TUNNEL_HEIGHT, tunnelHalfWidth } from "../roads/network";
 import type { Terrain } from "../terrain/terrain";
 import { WORLD_HALF } from "../world/layout";
 import { colliderRadius, SCATTER_CELL, scatterCell, STRIDE } from "../world/scatter";
+import { SITE_FOOTPRINTS, type Site, siteOutline } from "../world/settlements";
 
 export interface Wall {
   ax: number;
@@ -46,6 +47,53 @@ export function parapetWalls(net: RoadNet): Wall[] {
           y: a.y - 0.06 * r.spec.shoulder, h: 0.95,
         });
       }
+    }
+  }
+  return walls;
+}
+
+/** Bridge railings and tunnel bore walls. */
+export function structureWalls(net: RoadNet): Wall[] {
+  const walls: Wall[] = [];
+  for (const r of net.roads) {
+    for (let i = 0; i < r.n - 1; i++) {
+      const kind = r.struct[i] && r.struct[i + 1] ? r.struct[i] : STRUCT_NONE;
+      if (kind === STRUCT_NONE) continue;
+      const half = kind === STRUCT_BRIDGE ? bridgeHalfWidth(r) : tunnelHalfWidth(r);
+      const h = r.h[i];
+      for (const side of [1, -1]) {
+        const a = r.point(i, side * half);
+        const b = r.point(i + 1, side * half);
+        walls.push({
+          ax: a.x, az: a.z, bx: b.x, bz: b.z,
+          nx: -side * Math.cos(h), nz: side * Math.sin(h),
+          len: Math.hypot(b.x - a.x, b.z - a.z),
+          y: Math.min(a.y, b.y), h: kind === STRUCT_BRIDGE ? 1.1 : TUNNEL_HEIGHT,
+        });
+      }
+    }
+  }
+  return walls;
+}
+
+/** Four outward-facing walls around every building. */
+export function siteWalls(settlements: { sites: readonly Site[] }): Wall[] {
+  const walls: Wall[] = [];
+  for (const s of settlements.sites) {
+    const pts = siteOutline(s);
+    const f = SITE_FOOTPRINTS[s.kind];
+    for (let k = 0; k < 4; k++) {
+      const [ax, az] = pts[k];
+      const [bx, bz] = pts[(k + 1) % 4];
+      const len = Math.hypot(bx - ax, bz - az);
+      // Outward normal: away from the building centre.
+      let nx = (bz - az) / len;
+      let nz = -(bx - ax) / len;
+      if ((ax - s.x) * nx + (az - s.z) * nz < 0) {
+        nx = -nx;
+        nz = -nz;
+      }
+      walls.push({ ax, az, bx, bz, nx, nz, len, y: s.y - 0.8, h: f.height + 0.8 });
     }
   }
   return walls;

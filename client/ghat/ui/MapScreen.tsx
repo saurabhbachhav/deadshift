@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { PLACES, WORLD_HALF } from "../world/layout";
+import { WORLD_HALF } from "../world/layout";
+import { allPlaces } from "../world/places";
 import { drawPlaces, MAP_PX, worldToMap } from "./mapImage";
 
 const LEGEND: [string, string][] = [
@@ -99,7 +100,7 @@ export default function MapScreen({ map, bus, onClose }: { map: HTMLCanvasElemen
         </ul>
         <h3>Places</h3>
         <ul className="gx-places">
-          {PLACES.map((p) => (
+          {allPlaces().map((p) => (
             <li key={p.id}>
               <button type="button" onClick={() => setView((v) => ({ ...v, cx: p.x, cz: p.z, scale: Math.max(v.scale, 1) }))}>
                 <b>{p.name}</b>

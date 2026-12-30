@@ -151,7 +151,7 @@ export class TerrainView {
     g.setAttribute("normal", new THREE.BufferAttribute(d.normals, 3));
     g.setAttribute("color", new THREE.BufferAttribute(d.colors, 3));
     g.setAttribute("uv", new THREE.BufferAttribute(d.uvs, 2));
-    g.setIndex(this.indices[d.lod]);
+    g.setIndex(d.indices ? new THREE.BufferAttribute(d.indices, 1) : this.indices[d.lod]);
     const [ox, oz] = chunkOrigin(d.ix, d.iz);
     g.boundingBox = new THREE.Box3(new THREE.Vector3(ox, d.minY, oz), new THREE.Vector3(ox + CHUNK, d.maxY, oz + CHUNK));
     g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());

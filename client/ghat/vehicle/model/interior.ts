@@ -171,6 +171,7 @@ export class Interior {
   readonly cockpitOnly: THREE.Object3D[] = [];
   private readonly wheel: THREE.Mesh;
   private readonly lightsMat: THREE.MeshBasicMaterial;
+  private readonly vcol: THREE.MeshStandardMaterial;
   private readonly gaugeCtx: CanvasRenderingContext2D;
   private readonly gaugeTex: THREE.CanvasTexture;
   private readonly gaugeMat: THREE.MeshBasicMaterial;
@@ -180,6 +181,7 @@ export class Interior {
 
   constructor(mats: SharedMaterials, driverEye: THREE.Vector3) {
     this.group.name = "bus-interior";
+    this.vcol = mats.vcol;
     this.group.add(new THREE.Mesh(shellGeometry(), mats.vcol));
 
     // Passenger seats: 10 rows of 3 (door side) + 2, plus a rear bench.
@@ -271,9 +273,11 @@ export class Interior {
     string(catenary(v3(0.13, 1.97, 5.37), v3(0.37, 1.97, 5.37), 0.12, 12), 0.018);
     string(catenary(v3(-1.02, 2.7, 5.36), v3(1.02, 2.7, 5.36), 0.12, 44), 0.022);
     const cz = FRONT_Z + 0.19;
-    beads.push({ p: v3(0.45, 0.7, cz), s: v3(0.003, 0.09, 0.003), c: "#111" });
-    beads.push({ p: v3(0.45, 0.58, cz), s: v3(0.03, 0.035, 0.03), c: "#d4e157" });
-    for (let i = 0; i < 5; i++) beads.push({ p: v3(0.45, 0.51 - i * 0.065, cz), s: v3(0.009, 0.035, 0.009), c: "#2e7d32" });
+    beads.push({ p: v3(0.45, 0.62, cz), s: v3(0.003, 0.17, 0.003), c: "#111" });
+    beads.push({ p: v3(0.45, 0.6, cz), s: v3(0.03, 0.035, 0.03), c: "#d4e157" });
+    for (let i = 0; i < 4; i++) {
+      beads.push({ p: v3(0.45 + (i % 2 ? 0.014 : -0.014), 0.53 - Math.floor(i / 2) * 0.06, cz), s: v3(0.008, 0.032, 0.008), c: "#2e7d32" });
+    }
 
     const mesh = new THREE.InstancedMesh(
       new THREE.IcosahedronGeometry(1, 1),
@@ -299,6 +303,7 @@ export class Interior {
     this.night = night;
     const k = 0.72 + night * 2.2;
     this.lightsMat.color.setRGB(k, k * 0.95, k * 0.84);
+    this.vcol.emissive.setRGB(night * 0.42, night * 0.4, night * 0.34);
     this.gaugeMat.color.setScalar(0.85 + night * 0.4);
   }
 

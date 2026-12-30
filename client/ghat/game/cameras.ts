@@ -12,7 +12,11 @@ export interface CameraTarget {
   reversing: boolean;
 }
 
-type HeightFn = (x: number, z: number) => number;
+/** Solid ground below, and any tunnel crown above, a point at height y. */
+export interface CameraSpace {
+  floor(x: number, z: number, y: number): number;
+  ceiling(x: number, z: number, y: number): number;
+}
 
 const UP = new THREE.Vector3(0, 1, 0);
 const v1 = new THREE.Vector3();
@@ -43,7 +47,7 @@ export class CameraRig {
   constructor(
     readonly camera: THREE.PerspectiveCamera,
     private el: HTMLElement,
-    private height: HeightFn,
+    private space: CameraSpace,
     private driverEye: THREE.Vector3,
     private bumperEye: THREE.Vector3,
   ) {
@@ -166,13 +170,14 @@ export class CameraRig {
       const x = focus.x + dir.x * d;
       const y = focus.y + dir.y * d;
       const z = focus.z + dir.z * d;
-      if (y < this.height(x, z) + 1.1) {
+      if (y < this.space.floor(x, z, y) + 1.1 || y > this.space.ceiling(x, z, y) - 0.6) {
         free = Math.max(3.5, (dist * (i - 1)) / 14);
         break;
       }
     }
     const want = v1.copy(focus).addScaledVector(dir, free);
-    want.y = Math.max(want.y, this.height(want.x, want.z) + 1.4);
+    want.y = Math.max(want.y, this.space.floor(want.x, want.z, want.y) + 1.4);
+    want.y = Math.min(want.y, this.space.ceiling(want.x, want.z, focus.y) - 0.8);
 
     if (!this.initialised) {
       this.pos.copy(want);
@@ -184,7 +189,8 @@ export class CameraRig {
       this.pos.lerp(want, k);
       this.aim.lerp(focus, Math.min(1, dt * 14));
     }
-    this.pos.y = Math.max(this.pos.y, this.height(this.pos.x, this.pos.z) + 1.0);
+    this.pos.y = Math.max(this.pos.y, this.space.floor(this.pos.x, this.pos.z, this.pos.y) + 1.0);
+    this.pos.y = Math.min(this.pos.y, this.space.ceiling(this.pos.x, this.pos.z, focus.y) - 0.6);
     cam.position.copy(this.pos);
     cam.lookAt(this.aim);
     const fov = 58 + Math.min(10, t.speed * 0.25);

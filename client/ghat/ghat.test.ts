@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { wrapPi } from "./core/noise";
-import { Colliders, parapetWalls } from "./physics/colliders";
-import { RoadNet } from "./roads/network";
+import { Colliders, parapetWalls, siteWalls, structureWalls } from "./physics/colliders";
+import { newHit, RoadNet, STRUCT_BRIDGE, STRUCT_TUNNEL, TUNNEL_HEIGHT } from "./roads/network";
 import { buildRouteDefs } from "./roads/routes";
 import { newGround, Terrain, type GroundSample } from "./terrain/terrain";
 import { BusPhysics, SPEC, type BusInput, type Ground } from "./vehicle/busPhysics";
-import { rawHeight } from "./world/layout";
+import { FOOTPRINTS } from "./world/kit/buildings";
+import { PLACES, rawHeight } from "./world/layout";
+import { SITE_FOOTPRINTS, siteOutline } from "./world/settlements";
+import { getFalls, getRivers, riverAt } from "./world/rivers";
 
 const net = new RoadNet();
 net.build(buildRouteDefs());
@@ -69,14 +72,51 @@ test("road network: grades within limits, ends joined, ghat has hairpins and par
 test("terrain: roads are carved in, sea to the west, plateau to the east", () => {
   for (const r of net.roads) {
     for (let i = 5; i < r.n - 5; i += 37) {
+      // Wheels feel the road everywhere: carved land, bridge decks and tunnel floors alike.
+      const g = terrain.sample(r.x[i], r.z[i], newGround(), r.y[i] + 1);
+      assert.ok(Math.abs(g.y - r.y[i]) < 0.15, `${r.name} centre ${g.y.toFixed(2)} vs ${r.y[i].toFixed(2)} (struct ${r.struct[i]})`);
+      if (r.struct[i - 1] || r.struct[i] || r.struct[i + 1]) continue;
       const h = terrain.height(r.x[i], r.z[i]);
-      assert.ok(Math.abs(h - r.y[i]) < 0.15, `${r.name} centre ${h.toFixed(2)} vs ${r.y[i].toFixed(2)}`);
+      assert.ok(Math.abs(h - r.y[i]) < 0.15, `${r.name} land ${h.toFixed(2)} vs ${r.y[i].toFixed(2)}`);
     }
   }
   assert.ok(rawHeight(-3950, 0) < 0, "sea");
   assert.ok(rawHeight(2500, 0) > 520, "plateau");
-  const g = terrain.sample(net.roads[0].x[200], net.roads[0].z[200], newGround());
+  const g = terrain.sample(net.roads[0].x[200], net.roads[0].z[200], newGround(), net.roads[0].y[200] + 1);
   assert.equal(g.surface, "asphalt");
+});
+
+test("rivers and structures: falls drop off the escarpment, every crossing is bridged, tunnels bore through", () => {
+  const falls = getFalls();
+  assert.equal(falls.length, 2);
+  for (const f of falls) assert.ok(f.topY - f.bottomY > 60, `${f.name} drop ${(f.topY - f.bottomY).toFixed(0)}`);
+  for (const rv of getRivers()) {
+    for (let i = 1; i < rv.n; i++) assert.ok(rv.y[i] <= rv.y[i - 1] + 1e-6, `${rv.name} water runs downhill at ${i}`);
+    assert.ok(rv.y[rv.n - 1] <= 0.01, `${rv.name} reaches the sea`);
+  }
+  let bridges = 0;
+  let tunnels = 0;
+  for (const r of net.roads) {
+    for (let i = 0; i < r.n; i++) {
+      if (r.struct[i] && (i === 0 || r.struct[i - 1] !== r.struct[i])) r.struct[i] === STRUCT_TUNNEL ? tunnels++ : bridges++;
+      const river = riverAt(r.x[i], r.z[i]);
+      if (river && river.d < river.halfW) {
+        assert.ok(r.struct[i] === STRUCT_BRIDGE || r.kind === "dirt", `${r.name} fords a river at ${i}`);
+        assert.ok(r.y[i] > river.waterY + 3, `${r.name} deck clears the water at ${i}`);
+      }
+      if (r.struct[i] === STRUCT_TUNNEL) {
+        assert.ok(rawHeight(r.x[i], r.z[i]) > r.y[i] + TUNNEL_HEIGHT + 2, `${r.name} tunnel has a roof at ${i}`);
+      }
+    }
+  }
+  assert.ok(tunnels >= 1, `tunnels ${tunnels}`);
+  assert.ok(bridges >= 4, `bridges ${bridges}`);
+  // Inside a tunnel the floor is the road, not the mountain above.
+  const r = net.roads.find((q) => q.struct.includes(STRUCT_TUNNEL))!;
+  const i = r.struct.indexOf(STRUCT_TUNNEL) + 4;
+  assert.ok(Math.abs(terrain.floor(r.x[i], r.z[i], r.y[i] + 2) - r.y[i]) < 0.01, "tunnel floor");
+  assert.ok(terrain.ceiling(r.x[i], r.z[i], r.y[i] + 2) < rawHeight(r.x[i], r.z[i]), "tunnel crown below the hill");
+  assert.ok(terrain.floor(r.x[i], r.z[i], rawHeight(r.x[i], r.z[i]) + 5) > r.y[i] + 20, "hilltop above");
 });
 
 test("bus settles at rest without drifting", () => {
@@ -161,4 +201,69 @@ test("drives a stretch of the real ghat road and stays on it, held back by parap
   });
   assert.ok(maxLat < road.flat + 1, `stayed on the road (max lateral ${maxLat.toFixed(2)})`);
   assert.ok(Math.hypot(bus.p[0] - p.x, bus.p[2] - p.z) > 100, "made progress");
+});
+
+/** Follows one road from sample `start`, returning how far it got and how far the body strayed from the road height. */
+function followRoad(road: (typeof net.roads)[number], start: number, seconds: number) {
+  const colliders = new Colliders(terrain, [...parapetWalls(net), ...structureWalls(net)]);
+  const bus = new BusPhysics(terrain, colliders);
+  const p = road.point(start, 1.75);
+  bus.place(p.x, p.z, road.h[start], p.y + 1);
+  let maxDy = 0;
+  let reached = start;
+  const hit = { road: null as never, i: 0, t: 0, lateral: 0, dist: 0, y: 0, h: 0, s: 0 };
+  run(bus, seconds, () => {
+    const h = net.nearest(bus.p[0], bus.p[2], 40, hit);
+    if (!h || h.road !== road) return { brake: 1 };
+    reached = Math.max(reached, h.i);
+    maxDy = Math.max(maxDy, Math.abs(bus.p[1] - SPEC.comHeight - h.y));
+    const ahead = road.point(Math.min(road.n - 1, h.i + 6), 1.75);
+    const err = wrapPi(Math.atan2(ahead.x - bus.p[0], ahead.z - bus.p[2]) - bus.yaw);
+    return { throttle: bus.kmh < 30 ? 0.8 : 0, brake: bus.kmh > 38 ? 0.4 : 0, steer: Math.max(-1, Math.min(1, err * 3)) };
+  });
+  return { reached, maxDy };
+}
+
+test("settlements: every town and village is built up, off the roads, on level pads, and walled", () => {
+  assert.deepEqual(SITE_FOOTPRINTS, FOOTPRINTS, "settlement footprints match the building kit");
+  const { sites } = terrain.settlements;
+  for (const p of PLACES) {
+    if (p.kind !== "town" && p.kind !== "village") continue;
+    const kinds = sites.filter((s) => s.place === p.id).map((s) => s.kind);
+    assert.ok(kinds.includes("busStand") && kinds.length >= 10, `${p.name} has a bus stand and buildings (${kinds.length})`);
+  }
+  const hit = newHit();
+  for (const s of sites) {
+    for (const [x, z] of siteOutline(s)) {
+      const r = net.nearest(x, z, 30, hit);
+      assert.ok(!r || r.dist > r.road.flat, `${s.kind} at ${s.place} clear of ${r?.road.name}`);
+      // Plinths reach 0.8 m below the floor; the pad must stay well within that.
+      assert.ok(Math.abs(terrain.height(x, z) - s.y) < 0.5, `${s.kind} at ${s.place} sits on its pad`);
+    }
+  }
+  assert.equal(siteWalls(terrain.settlements).length, sites.length * 4);
+  // Driving straight into a building (here on level ground) is stopped by its walls.
+  const shop = { ...sites.find((s) => s.place === "ambeghat" && s.kind === "busStand")!, y: 0 };
+  const bus = new BusPhysics(plane(), new Colliders(terrain, siteWalls({ sites: [shop] })));
+  const fx = Math.sin(shop.rot);
+  const fz = Math.cos(shop.rot);
+  const start = 30;
+  bus.place(shop.x + fx * start, shop.z + fz * start, Math.atan2(-fx, -fz));
+  run(bus, 8, { throttle: 0.6 });
+  const left = (bus.p[0] - shop.x) * fx + (bus.p[2] - shop.z) * fz;
+  assert.ok(left > SITE_FOOTPRINTS.busStand.halfD, `bus stopped outside the bus stand (${left.toFixed(2)} m from its centre)`);
+  assert.ok(left < SITE_FOOTPRINTS.busStand.halfD + SPEC.front + 2, `bus drove up to the bus stand (${left.toFixed(2)} m)`);
+});
+
+test("drives over a river bridge and through a tunnel", () => {
+  for (const kind of [STRUCT_BRIDGE, STRUCT_TUNNEL]) {
+    const road = net.roads.find((r) => r.struct.some((s, i) => s === kind && (kind === STRUCT_TUNNEL || !!riverAt(r.x[i], r.z[i]))))!;
+    let a = road.struct.findIndex((s, i) => s === kind && (kind === STRUCT_TUNNEL || !!riverAt(road.x[i], road.z[i])));
+    while (a > 0 && road.struct[a - 1] === kind) a--;
+    let b = a;
+    while (b + 1 < road.n && road.struct[b + 1] === kind) b++;
+    const { reached, maxDy } = followRoad(road, Math.max(2, a - 6), 30);
+    assert.ok(reached > b + 5, `${road.name}: got through the ${kind === STRUCT_BRIDGE ? "bridge" : "tunnel"} (${reached} of ${b})`);
+    assert.ok(maxDy < 1.2, `${road.name}: stayed on the deck/floor (${maxDy.toFixed(2)} m)`);
+  }
 });

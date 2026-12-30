@@ -4,13 +4,16 @@ import { WINDSCREEN, WINDSCREEN_RAKE, frontSurfaceZ } from "./livery";
 
 const GW = WINDSCREEN.halfW * 2 + 0.04;
 const GH = (WINDSCREEN.top - WINDSCREEN.bottom) / Math.cos(WINDSCREEN_RAKE) + 0.04;
-const RW = 256;
+/** Destination-board compartment above the bar, in the frame's local (along-glass) coordinates. */
+const BOARD_TOP = (WINDSCREEN.top - (WINDSCREEN.bottom + WINDSCREEN.top) / 2) / Math.cos(WINDSCREEN_RAKE) - 0.01;
+const BOARD_BOTTOM = (WINDSCREEN.boardBar - (WINDSCREEN.bottom + WINDSCREEN.top) / 2) / Math.cos(WINDSCREEN_RAKE) + 0.015;
+const RW = 384;
 const RH = Math.round((RW * GH) / GW);
 const PIVOTS = [-0.56, 0.56].map((x) => new THREE.Vector2(x, -GH / 2 - 0.01));
 const PARK = 1.08;
 const SWEEP = 2.16;
 const REACH = 0.7;
-const DRAW_INTERVAL = 1 / 30;
+const DRAW_INTERVAL = 1 / 25;
 
 const px = (x: number) => ((x + GW / 2) / GW) * RW;
 const py = (y: number) => ((GH / 2 - y) / GH) * RH;
@@ -127,6 +130,14 @@ export class Windscreen {
     this.setWiperAngle(PARK);
   }
 
+  /** Mounts the board just behind the glass; the back face uses `back` so it reads as a box from inside. */
+  addDestinationBoard(front: THREE.Material, back: THREE.Material): void {
+    const h = BOARD_TOP - BOARD_BOTTOM;
+    const board = new THREE.Mesh(new THREE.BoxGeometry(GW - 0.12, h, 0.03), [back, back, back, back, front, back]);
+    board.position.set(0, (BOARD_TOP + BOARD_BOTTOM) / 2, -0.035);
+    this.frame.add(board);
+  }
+
   setCockpit(cockpit: boolean): void {
     // Seen from inside, the drops read better slightly fainter.
     (this.drops.material as THREE.MeshStandardMaterial).opacity = cockpit ? 0.85 : 1;
@@ -176,7 +187,7 @@ export class Windscreen {
       this.spawnCarry -= 1;
       const x = this.rand() * RW;
       const y = this.rand() * RH;
-      const r = 0.9 + this.rand() * 2.1;
+      const r = ((0.9 + this.rand() * 2.1) * RW) / 256;
       ctx.fillStyle = "rgba(205,222,238,0.55)";
       ctx.beginPath();
       ctx.ellipse(x, y, r, r * stretch, 0, 0, Math.PI * 2);

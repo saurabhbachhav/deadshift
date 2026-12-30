@@ -16,7 +16,7 @@ import {
   v3,
 } from "./common";
 import { Interior } from "./interior";
-import { BodyShell, DESTINATION_BOARD, REAR_WINDOW, WINDOW_BAND, frontSurfaceZ } from "./livery";
+import { BodyShell, REAR_WINDOW, WINDOW_BAND } from "./livery";
 import { Wheels } from "./wheels";
 import { Windscreen } from "./windscreen";
 
@@ -97,23 +97,24 @@ function lampList(): { round: Lamp[]; rect: Lamp[] } {
 }
 
 function destinationTexture(): THREE.CanvasTexture {
+  // LED matrix matching the board's ~12:1 aspect.
   const MW = 256;
-  const MH = 32;
+  const MH = 22;
   const mask = makeCanvas(MW, MH);
   const m = mask.ctx;
   m.fillStyle = "#000";
   m.fillRect(0, 0, MW, MH);
   m.fillStyle = "#fff";
-  m.fillRect(2, 3, 34, 26);
+  m.fillRect(3, 2, 30, 18);
   m.fillStyle = "#000";
-  m.fillRect(4, 5, 30, 22);
+  m.fillRect(5, 4, 26, 14);
   m.fillStyle = "#fff";
   m.textBaseline = "middle";
   m.textAlign = "center";
-  m.font = `900 19px ${LATIN_FONT}`;
-  m.fillText("42", 19, 17);
-  m.font = `900 21px ${LATIN_FONT}`;
-  m.fillText("MAHABALESHWAR", 146, 17, 206);
+  m.font = `900 12px ${LATIN_FONT}`;
+  m.fillText("42", 18, 11.5);
+  m.font = `900 16px ${LATIN_FONT}`;
+  m.fillText("MAHABALESHWAR", 146, 12, 200);
   const data = m.getImageData(0, 0, MW, MH).data;
 
   const { canvas, ctx } = makeCanvas(MW * 4, MH * 4);
@@ -212,6 +213,14 @@ export class BusModel {
       }),
     };
     const m = this.mats;
+    // Interior glow at night without a real light: emissive takes the vertex colour.
+    m.vcol.emissive.setScalar(0);
+    m.vcol.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <emissivemap_fragment>",
+        "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= diffuseColor.rgb;",
+      );
+    };
 
     this.shell = new BodyShell();
     this.body.add(this.shell.mesh);
@@ -262,16 +271,8 @@ export class BusModel {
       this.spots.push(spot);
     }
 
-    // Destination board, following the curve of the front cap.
-    const zb = frontSurfaceZ(DESTINATION_BOARD.bottom);
-    const zt = frontSurfaceZ(DESTINATION_BOARD.top);
-    const bh = DESTINATION_BOARD.top - DESTINATION_BOARD.bottom;
-    const tilt = Math.atan2(zb - zt, bh);
     this.destMat = new THREE.MeshBasicMaterial({ map: destinationTexture(), toneMapped: false });
-    const dest = new THREE.Mesh(new THREE.PlaneGeometry(DESTINATION_BOARD.halfW * 2, bh / Math.cos(tilt)), this.destMat);
-    dest.position.set(0, (DESTINATION_BOARD.bottom + DESTINATION_BOARD.top) / 2, (zb + zt) / 2 + 0.012);
-    dest.rotation.x = -tilt;
-    this.body.add(dest);
+    this.windscreen.addDestinationBoard(this.destMat, m.black);
 
     // Mirror glass faces backwards (-z).
     this.mirrorMats = [new THREE.MeshBasicMaterial({ color: MIRROR_DARK }), new THREE.MeshBasicMaterial({ color: MIRROR_DARK })];

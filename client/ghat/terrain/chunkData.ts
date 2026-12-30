@@ -1,6 +1,7 @@
 import { clamp, fbm, smoothstep, valueNoise } from "../core/noise";
 import { escarpmentT, forestDensity, rawHeight, SEA_LEVEL, WORLD_HALF } from "../world/layout";
-import type { Terrain } from "./terrain";
+import { riverAt } from "../world/rivers";
+import { PORTAL_SHELF, type Portal, type Terrain } from "./terrain";
 
 export const CHUNK = 256;
 export const CHUNKS = (WORLD_HALF * 2) / CHUNK;
@@ -17,6 +18,8 @@ export interface ChunkData {
   uvs: Float32Array;
   minY: number;
   maxY: number;
+  /** Own index buffer when the shared one does not fit (holes at tunnel mouths). */
+  indices?: Uint32Array;
 }
 
 export function chunkOrigin(ix: number, iz: number): [number, number] {
@@ -78,6 +81,8 @@ const C = {
   seabed: [0.32, 0.36, 0.26],
   asphalt: [0.16, 0.16, 0.17],
   mud: [0.3, 0.22, 0.12],
+  riverbed: [0.2, 0.19, 0.16],
+  yard: [0.46, 0.3, 0.19],
 } as const;
 
 type RGB = readonly [number, number, number] | readonly number[];
@@ -123,10 +128,18 @@ export function groundColor(terrain: Terrain, x: number, z: number, y: number, n
     }
   }
   if (c.w >= 0.999) mix(out, c.onPaved && c.road?.kind !== "dirt" ? C.asphalt : C.soil, 0.9);
+  const river = riverAt(x, z);
+  if (river && c.w < 0.999) {
+    // Rounded black boulders in the bed, dark wet earth on the banks.
+    mix(out, C.mud, smoothstep(river.halfW + 12, river.halfW + 3, river.d) * 0.55);
+    mix(out, C.riverbed, smoothstep(river.halfW + 3, river.halfW - 1, river.d) * 0.9);
+  }
   if (y < SEA_LEVEL + 3.5 && T < 0.05) mix(out, C.sand, smoothstep(SEA_LEVEL + 3.5, SEA_LEVEL + 1, y));
   if (y < SEA_LEVEL) mix(out, C.seabed, clamp(-y / 6, 0, 1));
   const wet = fbm(x / 140, z / 140, 2, 61);
   if (wet > 0.42 && ny > 0.97 && c.w < 0.5) mix(out, C.mud, 0.6);
+  // Beaten earth yards around houses and shops.
+  if (c.w < 0.999 && terrain.settlements.blocked(x, z, 3.5)) mix(out, C.yard, 0.75);
   const v = 0.86 + 0.28 * n2;
   // The palette is authored in sRGB; vertex colours are linear.
   out[0] = (out[0] * v) ** 2.2;
@@ -211,5 +224,40 @@ export function buildChunk(terrain: Terrain, ix: number, iz: number, lod: number
       uvs[dst * 2 + 1] = uvs[src * 2 + 1];
     }
   });
-  return { ix, iz, lod, positions, normals, colors, uvs, minY: minY - skirt, maxY };
+  const indices = lod === 0 ? portalIndices(terrain, ox, oz, segs, positions) : undefined;
+  return { ix, iz, lod, positions, normals, colors, uvs, minY: minY - skirt, maxY, indices };
+}
+
+/** Index buffer with the hillside triangles that would close a tunnel mouth left out (the headwall covers the gap). */
+function portalIndices(terrain: Terrain, ox: number, oz: number, segs: number, pos: Float32Array): Uint32Array | undefined {
+  const near = terrain.portals.filter((p) => p.x > ox - 30 && p.x < ox + CHUNK + 30 && p.z > oz - 30 && p.z < oz + CHUNK + 30);
+  if (!near.length) return undefined;
+  const all = chunkIndices(segs);
+  const keep: number[] = [];
+  const gridTris = segs * segs * 2;
+  for (let t = 0; t < all.length / 3; t++) {
+    const a = all[t * 3];
+    const b = all[t * 3 + 1];
+    const c = all[t * 3 + 2];
+    if (t < gridTris && near.some((p) => closesMouth(p, pos, a, b, c))) continue;
+    keep.push(a, b, c);
+  }
+  return new Uint32Array(keep);
+}
+
+function closesMouth(p: Portal, pos: Float32Array, ...verts: number[]): boolean {
+  const fx = Math.sin(p.h);
+  const fz = Math.cos(p.h);
+  let inside = false;
+  let low = false;
+  for (const v of verts) {
+    const dx = pos[v * 3] - p.x;
+    const dz = pos[v * 3 + 2] - p.z;
+    const along = dx * fx + dz * fz;
+    const lat = Math.abs(dx * fz - dz * fx);
+    if (along < -10 || along > 14 || lat > p.half + 6) return false;
+    if (along >= -0.5 && lat <= p.half + 1.5) inside = true;
+    if (pos[v * 3 + 1] < p.y + PORTAL_SHELF - 0.3) low = true;
+  }
+  return inside && low;
 }

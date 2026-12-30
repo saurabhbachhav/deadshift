@@ -26,13 +26,15 @@ export interface QualityPreset {
   shadowMap: number;
   renderScale: number;
   post: "low" | "medium" | "high";
+  /** Grass radius around the camera (m) and blade-count multiplier. */
+  grass: { radius: number; density: number };
 }
 
 export const PRESETS: Record<Quality, QualityPreset> = {
-  low: { drawDistance: 1400, detail: 0.6, floraDistance: 320, shadows: false, shadowMap: 1024, renderScale: 0.75, post: "low" },
-  medium: { drawDistance: 2200, detail: 0.85, floraDistance: 520, shadows: true, shadowMap: 1024, renderScale: 0.9, post: "medium" },
-  high: { drawDistance: 3200, detail: 1, floraDistance: 760, shadows: true, shadowMap: 2048, renderScale: 1, post: "high" },
-  ultra: { drawDistance: 4500, detail: 1.35, floraDistance: 1000, shadows: true, shadowMap: 4096, renderScale: 1, post: "high" },
+  low: { drawDistance: 1400, detail: 0.6, floraDistance: 320, shadows: false, shadowMap: 1024, renderScale: 0.75, post: "low", grass: { radius: 35, density: 0.25 } },
+  medium: { drawDistance: 2200, detail: 0.85, floraDistance: 520, shadows: true, shadowMap: 1024, renderScale: 0.9, post: "medium", grass: { radius: 55, density: 0.45 } },
+  high: { drawDistance: 3200, detail: 1, floraDistance: 760, shadows: true, shadowMap: 2048, renderScale: 1, post: "high", grass: { radius: 75, density: 0.7 } },
+  ultra: { drawDistance: 4500, detail: 1.35, floraDistance: 1000, shadows: true, shadowMap: 4096, renderScale: 1, post: "high", grass: { radius: 100, density: 1.1 } },
 };
 
 const KEY = "ghat-express:settings:v2";

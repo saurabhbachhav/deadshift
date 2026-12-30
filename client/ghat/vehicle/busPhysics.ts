@@ -5,7 +5,8 @@ import { newGround, type GroundSample } from "../terrain/terrain";
 /** What the wheels and hull need to know about the land. */
 export interface Ground {
   height(x: number, z: number): number;
-  sample(x: number, z: number, out: GroundSample): GroundSample;
+  /** yHint is the height of whatever is probing, so bridges and tunnels resolve to the right level. */
+  sample(x: number, z: number, out: GroundSample, yHint?: number): GroundSample;
 }
 import { PLAY_HALF } from "../world/layout";
 import { newHit, type RoadNet } from "../roads/network";
@@ -173,8 +174,8 @@ export class BusPhysics {
   }
 
   /** Place the bus at rest on the ground, facing heading h. */
-  place(x: number, z: number, h: number) {
-    const y = this.terrain.height(x, z);
+  place(x: number, z: number, h: number, yHint = -Infinity) {
+    const y = this.terrain.sample(x, z, tmpGround, yHint).y;
     this.p = [x, y + SPEC.comHeight + 0.05, z];
     this.q = [0, Math.sin(h / 2), 0, Math.cos(h / 2)];
     this.v = [0, 0, 0];
@@ -205,7 +206,7 @@ export class BusPhysics {
     const h = forward ? road.h[i] : road.h[i] + Math.PI;
     const lane = Math.min(1.75, road.spec.hw - 1.3) * (forward ? 1 : -1);
     const pt = road.point(i, lane);
-    this.place(pt.x, pt.z, h);
+    this.place(pt.x, pt.z, h, pt.y + 1);
   }
 
   private torqueAt(rpm: number): number {
@@ -342,7 +343,7 @@ export class BusPhysics {
       const mx = p[0] + M[0];
       const my = p[1] + M[1];
       const mz = p[2] + M[2];
-      const g = this.terrain.sample(mx, mz, tmpGround);
+      const g = this.terrain.sample(mx, mz, tmpGround, my);
       // Ray from the mount along -up against the local ground plane.
       const denom = -(g.nx * up[0] + g.ny * up[1] + g.nz * up[2]);
       let t = Infinity;
@@ -558,7 +559,7 @@ export class BusPhysics {
       const wx = p[0] + pt[0];
       const wy = p[1] + pt[1];
       const wz = p[2] + pt[2];
-      this.terrain.sample(wx, wz, tmpGround);
+      this.terrain.sample(wx, wz, tmpGround, wy);
       const depth = (tmpGround.y - wy) * tmpGround.ny;
       if (depth > 0) {
         const j = this.impulse(wx, wy, wz, tmpGround.nx, tmpGround.ny, tmpGround.nz, depth, 0.05, 0.5);
@@ -603,7 +604,7 @@ export class BusPhysics {
         const ezF = SPEC.front + c.r - lz;
         const ezR = lz - (SPEC.rear - c.r);
         if (ex <= 0 || ezF <= 0 || ezR <= 0) continue;
-        if (p[1] + SPEC.bottom > c.y + c.h) continue;
+        if (p[1] + SPEC.bottom > c.y + c.h || p[1] + SPEC.top < c.y - 0.5) continue;
         // Push out along the shallowest axis.
         let nxL = 0;
         let nzL = 0;

@@ -59,7 +59,7 @@
 @keyframes gs-drift { to { transform: scale(1.1) translate(-1.5%, -1%); } }
 .gs-hero-shade {
   z-index: 1;
-  background: linear-gradient(90deg, #0b0b0ff0 0%, #0b0b0fb0 30%, #0b0b0f33 52%, #0b0b0f00 66%),
+  background: linear-gradient(90deg, #0b0b0ff2 0%, #0b0b0fc4 32%, #0b0b0f55 54%, #0b0b0f00 70%),
     linear-gradient(0deg, #0b0b0fcc, #0b0b0f00 40%);
 }
 .gs-hero-copy { position: relative; z-index: 2; padding: clamp(1.4rem, 4vw, 3.4rem); max-width: 660px; }
@@ -193,7 +193,7 @@ a.gs-play:active { transform: translateY(1px) scale(.98); }
 .gs-steam { transform-box: fill-box; transform-origin: bottom center; animation: gs-steam 3.2s ease-out infinite; }
 @keyframes gs-steam { 0% { opacity: 0; transform: translateY(6px) scaleY(.6); } 30% { opacity: .6; } 100% { opacity: 0; transform: translateY(-8px) scaleY(1.1); } }
 .gs-rays { animation: gs-rays 9s ease-in-out infinite alternate; }
-@keyframes gs-rays { from { opacity: .45; } to { opacity: 1; } }
+@keyframes gs-rays { from { opacity: .35; } to { opacity: .75; } }
 .gs-alarm { animation: gs-alarm 1.6s ease-in-out infinite; }
 @keyframes gs-alarm { 50% { opacity: .25; } }
 .gs-flicker { animation: gs-flick 4.5s steps(1) infinite; }
@@ -221,13 +221,18 @@ a.gs-play:active { transform: translateY(1px) scale(.98); }
   .gs-hero { min-height: 700px; }
 }
 
-/* Phones: stack the key art above the copy so the scene stays visible. */
-@media (max-width: 720px) {
-  .gs-hero { display: flex; flex-direction: column; min-height: 0; border-radius: 20px; }
-  .gs-hero-art { position: relative; inset: auto; aspect-ratio: 4 / 3; flex: none; }
+/* Tablets and phones: stack the key art above the copy so the scene stays visible. */
+@media (max-width: 900px) {
+  .gs-hero { display: flex; flex-direction: column; align-items: stretch; min-height: 0; border-radius: 22px; }
+  .gs-hero-art { position: relative; inset: auto; aspect-ratio: 16 / 10; flex: none; }
   .gs-hero-art .gs-art { transform-origin: 50% 50%; }
-  .gs-hero-shade { inset: 0 0 auto 0; aspect-ratio: 4 / 3; background: linear-gradient(0deg, #0e0e13 2%, #0e0e1300 38%); }
-  .gs-hero-copy { margin-top: -2.6rem; padding: 0 1.15rem 1.4rem; }
+  .gs-hero-shade { inset: 0 0 auto 0; aspect-ratio: 16 / 10; background: linear-gradient(0deg, #0e0e13 2%, #0e0e1300 38%); }
+  .gs-hero-copy { margin-top: -3rem; padding: 0 clamp(1.15rem, 4vw, 2rem) clamp(1.4rem, 4vw, 2rem); }
+}
+@media (max-width: 560px) {
+  .gs-hero { border-radius: 20px; }
+  .gs-hero-art, .gs-hero-shade { aspect-ratio: 4 / 3; }
+  .gs-hero-copy { margin-top: -2.6rem; }
   .gs-hero-blurb { font-size: 1rem; }
   .gs-play--big { font-size: 1.1rem; }
   .gs-hero-actions > * { flex: 1 1 auto; justify-content: center; }

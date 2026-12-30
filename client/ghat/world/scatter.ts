@@ -2,6 +2,7 @@ import { mulberry32 } from "../core/noise";
 import { newHit } from "../roads/network";
 import type { Terrain } from "../terrain/terrain";
 import { coastX, escarpmentT, forestDensity, SEA_LEVEL, WORLD_HALF } from "./layout";
+import { riverAt } from "./rivers";
 
 export const SCATTER_CELL = 64;
 
@@ -52,6 +53,9 @@ export function scatterCell(terrain: Terrain, cx: number, cz: number): Float32Ar
     if (road && road.dist < road.road.flat + (isRock ? 2 : 3.5)) continue;
     const y = terrain.height(x, z);
     if (y < SEA_LEVEL + 1.2) continue;
+    const river = riverAt(x, z);
+    if (river && river.d < river.halfW + (isRock ? -1 : 2)) continue;
+    if (terrain.settlements.blocked(x, z, isRock ? 1 : 2.5)) continue;
     const slope = Math.max(Math.abs(terrain.height(x + 2, z) - y), Math.abs(terrain.height(x, z + 2) - y)) / 2;
     if (slope > (isRock ? 1.4 : 0.85)) continue;
     let kind: number;

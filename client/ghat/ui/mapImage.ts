@@ -1,6 +1,8 @@
 import { clamp, lerp, smoothstep } from "../core/noise";
 import type { RoadKind, RoadNet } from "../roads/network";
-import { PLACES, PLATEAU_Y, rawHeight, WORLD_HALF } from "../world/layout";
+import { PLATEAU_Y, rawHeight, WORLD_HALF } from "../world/layout";
+import { allPlaces } from "../world/places";
+import { getRivers } from "../world/rivers";
 
 /** Map canvas resolution; one pixel is WORLD / MAP_PX metres. */
 export const MAP_PX = 2048;
@@ -72,6 +74,19 @@ export function renderMap(net: RoadNet): HTMLCanvasElement {
 
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
+  // Rivers under the roads, widening toward the sea.
+  ctx.strokeStyle = "#5f9fc4";
+  for (const r of getRivers()) {
+    for (let i = 0; i < r.n - 1; i++) {
+      const [ax, ay] = worldToMap(r.x[i], r.z[i]);
+      const [bx, by] = worldToMap(r.x[i + 1], r.z[i + 1]);
+      ctx.lineWidth = Math.max(1.5, (r.w[i] / (WORLD_HALF * 2)) * MAP_PX * 1.6);
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+    }
+  }
   const order: RoadKind[] = ["dirt", "village", "ghat", "highway"];
   for (const pass of ["casing", "fill"] as const) {
     for (const kind of order) {
@@ -110,7 +125,7 @@ export function drawPlaces(ctx: CanvasRenderingContext2D, toScreen: (x: number, 
   ctx.save();
   ctx.font = `600 ${Math.round(clamp(11 * scale, 10, 15))}px system-ui, sans-serif`;
   ctx.textAlign = "center";
-  for (const p of PLACES) {
+  for (const p of allPlaces()) {
     const [sx, sy] = toScreen(p.x, p.z);
     const r = p.kind === "town" ? 6 : 4.5;
     ctx.fillStyle = "rgba(0,0,0,0.55)";

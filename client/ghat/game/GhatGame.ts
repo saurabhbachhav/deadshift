@@ -1,19 +1,29 @@
 import * as THREE from "three";
+import type { AmbientState } from "../audio/ambient";
 import { BusAudio } from "../audio/busAudio";
-import { clamp } from "../core/noise";
+import { clamp, smoothstep } from "../core/noise";
 import { PRESETS, type CameraMode, type Settings } from "../core/settings";
 import { Atmosphere } from "../env/atmosphere";
 import { BusPost } from "../env/post";
-import { Colliders, parapetWalls } from "../physics/colliders";
+import { Clouds } from "../env/sky/clouds";
+import { type FallSpot, WaterView } from "../env/water";
+import { Colliders, parapetWalls, siteWalls, structureWalls } from "../physics/colliders";
 import { newHit, RoadNet, type Road } from "../roads/network";
 import { RoadView } from "../roads/RoadView";
 import { buildRouteDefs } from "../roads/routes";
+import { StructureView } from "../roads/structures";
 import { Terrain } from "../terrain/terrain";
 import { TerrainView } from "../terrain/TerrainView";
 import { MAP_PX, renderMap, worldToMap, drawPlaces } from "../ui/mapImage";
 import { BusPhysics, SPEC } from "../vehicle/busPhysics";
 import { BUMPER_CAM, BusModel, DRIVER_EYE } from "../vehicle/model/BusModel";
+import { Grass } from "../world/grass";
+import { buildKitBatch, type KitBatch } from "../world/kit";
 import { PLACES, WORLD_HALF } from "../world/layout";
+import { allPlaces } from "../world/places";
+import { riverAt } from "../world/rivers";
+import type { Site } from "../world/settlements";
+import { grassGround } from "./grassGround";
 import { CameraRig } from "./cameras";
 import { Input, type Action } from "./input";
 
@@ -72,6 +82,13 @@ export class GhatGame {
   private post: BusPost;
   private terrainView: TerrainView | null = null;
   private roadView: RoadView | null = null;
+  private structures: StructureView | null = null;
+  private kits: KitBatch[] = [];
+  private water: WaterView | null = null;
+  private fallsTmp: FallSpot[] = [];
+  private grass: Grass | null = null;
+  private clouds: Clouds | null = null;
+  private tmpDir = new THREE.Vector3();
   private bus!: BusPhysics;
   private model!: BusModel;
   private rig!: CameraRig;
@@ -125,7 +142,11 @@ export class GhatGame {
     this.net = new RoadNet();
     this.net.build(buildRouteDefs());
     this.terrain = new Terrain(this.net);
-    const colliders = new Colliders(this.terrain, parapetWalls(this.net));
+    const colliders = new Colliders(this.terrain, [
+      ...parapetWalls(this.net),
+      ...structureWalls(this.net),
+      ...siteWalls(this.terrain.settlements),
+    ]);
     if (this.disposed) return;
 
     this.cb.onProgress(0.2, "Drawing the map");
@@ -136,6 +157,26 @@ export class GhatGame {
     await frame();
     this.roadView = new RoadView(this.net, this.settings.shadows);
     this.scene.add(this.roadView.group);
+    this.structures = new StructureView(this.net, this.terrain, this.settings.shadows);
+    this.scene.add(this.structures.group);
+    this.water = new WaterView(this.terrain, this.net);
+    this.scene.add(this.water.group);
+    this.grass = new Grass(grassGround(this.terrain), this.grassOptions());
+    this.scene.add(this.grass.object);
+    this.clouds = new Clouds((x, z) => this.terrain.height(x, z));
+    this.scene.add(this.clouds.group);
+    // One batch per place so frustum culling drops the towns out of view.
+    const byPlace = new Map<string, Site[]>();
+    for (const s of this.terrain.settlements.sites) {
+      const list = byPlace.get(s.place) ?? [];
+      list.push(s);
+      byPlace.set(s.place, list);
+    }
+    for (const sites of byPlace.values()) {
+      const batch = buildKitBatch(sites, { shadows: this.settings.shadows });
+      this.kits.push(batch);
+      this.scene.add(batch.group);
+    }
 
     this.bus = new BusPhysics(this.terrain, colliders);
     this.bus.mode = this.settings.transmission;
@@ -143,7 +184,7 @@ export class GhatGame {
     this.scene.add(this.model.root);
     this.spawn();
 
-    this.rig = new CameraRig(this.camera, this.canvas, (x, z) => this.terrain.height(x, z), DRIVER_EYE, BUMPER_CAM);
+    this.rig = new CameraRig(this.camera, this.canvas, this.terrain, DRIVER_EYE, BUMPER_CAM);
     this.syncModel(0);
     this.rig.update(0, this.cameraTarget());
 
@@ -174,7 +215,7 @@ export class GhatGame {
     let i = 0;
     while (i < road.n - 1 && road.y[i] < 300) i++;
     const p = road.point(i, 1.75);
-    this.bus.place(p.x, p.z, road.h[i]);
+    this.bus.place(p.x, p.z, road.h[i], p.y + 1);
   }
 
   /** Begin driving: first user gesture, so audio may start. */
@@ -183,6 +224,7 @@ export class GhatGame {
     this.started = true;
     try {
       this.audio = new BusAudio({ master: this.settings.master, engine: this.settings.engine, music: this.settings.music }, this.settings.musicOn);
+      this.audio.setAmbience(this.settings.ambience);
       this.audio.resume();
     } catch (err) {
       console.warn("GhatGame: audio unavailable", err);
@@ -210,6 +252,11 @@ export class GhatGame {
     return { drawDistance: this.settings.drawDistance, detail: p.detail, floraDistance: p.floraDistance, shadows: this.settings.shadows };
   }
 
+  private grassOptions() {
+    const g = PRESETS[this.settings.quality].grass;
+    return { radius: g.radius, density: g.density, shadows: this.settings.shadows };
+  }
+
   applySettings(s: Settings) {
     this.settings = s;
     const p = PRESETS[s.quality];
@@ -229,6 +276,8 @@ export class GhatGame {
     this.camera.updateProjectionMatrix();
     this.terrainView?.setSettings(this.terrainSettings());
     this.model?.setShadows(s.shadows);
+    this.grass?.setOptions(this.grassOptions());
+    this.audio?.setAmbience(s.ambience);
     if (this.bus) this.bus.mode = s.transmission;
     this.audio?.setVolumes({ master: s.master, engine: s.engine, music: s.music });
     this.audio?.setMusic(s.musicOn);
@@ -366,9 +415,18 @@ export class GhatGame {
     this.rig.update(dt, this.cameraTarget());
     const cam = this.camera.position;
     this.terrainView!.update(cam.x, cam.z, dt);
+    this.atmosphere.sheltered = this.terrain.ceiling(cam.x, cam.z, cam.y) < Infinity;
     this.atmosphere.update(dt, cam, this.model.root.position, this.settings.quality === "ultra" ? 110 : 80);
+    for (const d of this.atmosphere.strikes) this.audio?.thunder(d);
+    this.atmosphere.strikes.length = 0;
+    const atm = this.atmosphere;
+    const overcast = Math.max(atm.rain, atm.mist * 0.8);
+    this.clouds?.update(dt, cam, this.camera.far, 1 - atm.night + atm.flash * 0.6, overcast, atm.mist, atm.sun.color);
     this.roadView!.setWet(this.atmosphere.wet);
     this.post.setNight(this.atmosphere.night);
+    for (const k of this.kits) k.setNight(this.atmosphere.night);
+    this.water?.update(dt, cam, this.atmosphere.night);
+    this.grass?.update(this.camera, dt, 0.25 + this.atmosphere.rain * 0.6, this.atmosphere.wet);
     this.post.render(0);
 
     this.audio?.update({
@@ -383,6 +441,7 @@ export class GhatGame {
       day: 1 - this.atmosphere.night,
       paused: this.paused || !this.started,
     });
+    if (this.audio) this.audio.updateWorld(this.ambientState(dt));
 
     this.drawMinimap();
     this.hudTimer -= dt;
@@ -391,6 +450,35 @@ export class GhatGame {
       this.cb.onHud(this.hud());
     }
   };
+
+  private ambientState(dt: number): AmbientState {
+    const cam = this.camera.position;
+    let village = 0;
+    let town = 0;
+    for (const p of PLACES) {
+      const k = 1 - smoothstep(p.r * 0.5, p.r * 1.6, Math.hypot(cam.x - p.x, cam.z - p.z));
+      if (p.kind === "town") town = Math.max(town, k);
+      else if (p.kind === "village") village = Math.max(village, k);
+    }
+    const river = riverAt(cam.x, cam.z);
+    const dir = this.camera.getWorldDirection(this.tmpDir);
+    return {
+      dt,
+      day: 1 - this.atmosphere.night,
+      rain: this.atmosphere.rain,
+      wind: 0.15 + this.atmosphere.rain * 0.6,
+      speed: Math.abs(this.bus.speed),
+      listener: { x: cam.x, y: cam.y, z: cam.z, yaw: Math.atan2(dir.x, dir.z) },
+      village,
+      town,
+      forest: this.terrain.forest(cam.x, cam.z),
+      river: river ? 1 - smoothstep(river.halfW, river.halfW + 120, river.d) : 0,
+      waterfalls: (this.water?.nearestFalls(cam.x, cam.z, 3, this.fallsTmp) ?? []).map((f) => ({ x: f.x, y: f.y, z: f.z, size: f.size })),
+      altitude: cam.y,
+      interior: this.rig.mode === "driver",
+      paused: this.paused || !this.started,
+    };
+  }
 
   private syncModel(dt: number) {
     const bus = this.bus;
@@ -432,7 +520,7 @@ export class GhatGame {
     const x = bus.p[0];
     const z = bus.p[2];
     let place: string | null = null;
-    for (const p of PLACES) if (Math.hypot(p.x - x, p.z - z) < p.r) place = p.name;
+    for (const p of allPlaces()) if (Math.hypot(p.x - x, p.z - z) < p.r) place = p.name;
     return {
       kmh: bus.kmh,
       rpm: bus.rpm,
@@ -522,6 +610,12 @@ export class GhatGame {
     this.audio?.dispose();
     this.terrainView?.dispose();
     this.roadView?.dispose();
+    this.structures?.dispose();
+    for (const k of this.kits) k.dispose();
+    this.kits = [];
+    this.water?.dispose();
+    this.grass?.dispose();
+    this.clouds?.dispose();
     this.model?.dispose();
     this.atmosphere.dispose();
     this.post.dispose();

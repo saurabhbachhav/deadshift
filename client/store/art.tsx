@@ -63,13 +63,17 @@ interface Tree { x: number; y: number; r: number; c: number }
 const TREE_GREENS = ["#1f5a24", "#2a6a2a", "#357a2e", "#2c6d36", "#43862f", "#1a4c22"];
 const TREE_LIGHTS = ["#4f9a35", "#5ca83a", "#6cb53f", "#5aa244", "#7cc046", "#3f8a33"];
 
+const circ = (x: number, y: number, r: number) =>
+  `M${f(x - r)} ${f(y)}a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0`;
+
+/** Each canopy is three overlapping crowns plus a sunlit top, two path elements per tree. */
 function TreeClumps({ trees }: { trees: Tree[] }) {
   return (
     <>
-      {trees.map((t, i) => (
+      {trees.map(({ x, y, r, c }, i) => (
         <g key={i}>
-          <circle cx={f(t.x)} cy={f(t.y)} r={f(t.r)} fill={TREE_GREENS[t.c]} />
-          <circle cx={f(t.x - t.r * 0.28)} cy={f(t.y - t.r * 0.32)} r={f(t.r * 0.58)} fill={TREE_LIGHTS[t.c]} opacity=".85" />
+          <path d={circ(x, y, r) + circ(x - r * 0.62, y + r * 0.28, r * 0.72) + circ(x + r * 0.6, y + r * 0.32, r * 0.66)} fill={TREE_GREENS[c]} />
+          <path d={circ(x - r * 0.3, y - r * 0.32, r * 0.5) + circ(x + r * 0.42, y - r * 0.02, r * 0.3)} fill={TREE_LIGHTS[c]} opacity=".75" />
         </g>
       ))}
     </>
@@ -121,11 +125,11 @@ function Road({ leg }: { leg: Leg }) {
   const main = pathOf(leg.p, 1);
   return (
     <g strokeLinecap="round" fill="none">
-      <path d={main} stroke="#9a4b2b" strokeWidth={f(w * 0.4)} transform={`translate(0 ${f(-w * 0.85)})`} opacity=".9" />
-      <path d={main} stroke="#222725" strokeWidth={f(w * 0.55)} transform={`translate(0 ${f(-w * 0.52)})`} />
-      <path d={main} stroke="#262a27" strokeWidth={f(w * 0.5)} transform={`translate(0 ${f(w * 0.6)})`} />
-      <path d={full} stroke="#7b807b" strokeWidth={f(w * 1.12)} />
-      <path d={full} stroke="#3c4246" strokeWidth={f(w)} />
+      <path d={main} stroke="#9a4b2b" strokeWidth={f(w * 0.16)} transform={`translate(0 ${f(-w * 0.78)})`} opacity=".5" />
+      <path d={main} stroke="#262b28" strokeWidth={f(w * 0.42)} transform={`translate(0 ${f(-w * 0.5)})`} opacity=".85" />
+      <path d={main} stroke="#1f2a22" strokeWidth={f(w * 0.5)} transform={`translate(0 ${f(w * 0.6)})`} opacity=".9" />
+      <path d={full} stroke="#8a8f89" strokeWidth={f(w * 1.12)} />
+      <path d={full} stroke="#4a5155" strokeWidth={f(w)} />
       <path d={full} stroke="#a9b3b6" strokeWidth={f(w * 0.32)} transform={`translate(0 ${f(-w * 0.12)})`} opacity=".16" />
       {w > 16 && <path d={full} stroke="#f2efe6" strokeWidth={f(Math.max(0.9, w * 0.04))} strokeDasharray={`${f(w * 0.5)} ${f(w * 0.7)}`} opacity=".75" />}
       <g transform={`translate(0 ${f(w * 0.5)})`} strokeWidth={f(Math.max(1.2, w * 0.15))} strokeLinecap="butt">
@@ -175,7 +179,32 @@ function Bus({ glow }: { glow: string }) {
 }
 
 const FG_HILL = "M0 560 C150 520 380 470 500 430 C590 372 690 312 860 296 C940 288 1010 286 1062 298 C1120 310 1150 338 1200 380 C1300 452 1450 472 1600 482 L1600 700 L0 700 Z";
-const ESCARPMENT = "M1090 700 L1092 420 C1100 360 1118 290 1150 246 C1160 232 1180 226 1210 224 L1600 212 L1600 700 Z";
+const ESC_TOP: Pt[] = [[1188, 238], [1236, 236], [1258, 226], [1378, 222], [1404, 230], [1466, 228], [1494, 214], [1600, 210]];
+const ESCARPMENT = `M1090 700 L1092 430 C1098 380 1110 330 1128 296 L1146 262 C1156 246 1170 240 ${ESC_TOP.map(pt).join(" L")} L1600 700 Z`;
+
+function escTopY(x: number) {
+  for (let i = 1; i < ESC_TOP.length; i++) {
+    const [a, b] = [ESC_TOP[i - 1], ESC_TOP[i]];
+    if (x <= b[0]) return a[1] + ((x - a[0]) / (b[0] - a[0])) * (b[1] - a[1]);
+  }
+  return ESC_TOP[ESC_TOP.length - 1][1];
+}
+
+/** Deccan-trap terrace: a jagged green ledge across the basalt face with vegetation dripping off it. */
+function ledge(seed: number, y: number) {
+  const r = rng(seed);
+  const top: Pt[] = [];
+  const bottom: Pt[] = [];
+  let drips = "";
+  for (let x = 1070; x <= 1640; x += 28) {
+    const ty = y + (r() - 0.5) * 10 - (x - 1070) * 0.012;
+    const by = ty + 5 + r() * 9;
+    top.push([x, ty]);
+    bottom.unshift([x, by]);
+    if (r() < 0.7) drips += `M${f(x - 4)} ${f(by - 1)} L${f(x + 4)} ${f(by - 1)} L${f(x + (r() - 0.5) * 3)} ${f(by + 6 + r() * 18)} Z`;
+  }
+  return { body: `M${top.map(pt).join(" L")} L${bottom.map(pt).join(" L")} Z`, top: `M${top.map(pt).join(" L")}`, drips };
+}
 const MID_HILL = "M0 410 C90 380 200 352 330 350 C420 350 480 372 540 400 C600 426 650 444 720 452 L720 700 L0 700 Z";
 
 function cloudBand(seed: number, n: number, y: number, spread: number, rx: [number, number], ry: [number, number]) {
@@ -200,10 +229,12 @@ export function GhatArt({ label }: ArtProps) {
     const x = 1100 + i * 11 + r() * 6;
     return { x, lean: (r() - 0.5) * 8, w: 1 + r() * 2.4, light: r() > 0.8 };
   });
-  const moss = Array.from({ length: 18 }, (_, i) => {
-    const r = rng(200 + i);
-    return blob(1110 + r() * 480, 250 + r() * 200, 14 + r() * 26, 5 + r() * 7, 300 + i);
-  });
+  const ledges = [ledge(51, 298), ledge(52, 352), ledge(53, 410)];
+  const capR = rng(54);
+  const capTrees: Tree[] = [];
+  for (let x = 1150; x < 1620; x += 9 + capR() * 10) {
+    capTrees.push({ x, y: escTopY(x) + 4 + capR() * 6, r: 4 + capR() * 4, c: Math.floor(capR() * TREE_GREENS.length) });
+  }
   const farBand = cloudBand(31, 9, 272, 18, [160, 280], [18, 30]);
   const valleyBand = cloudBand(32, 8, 455, 30, [200, 320], [26, 44]);
   const crestBand = cloudBand(33, 7, 316, 22, [120, 220], [16, 26]);
@@ -274,6 +305,10 @@ export function GhatArt({ label }: ArtProps) {
           <stop offset="0" stopColor="#fff3c0" stopOpacity=".9" />
           <stop offset="1" stopColor="#fff3c0" stopOpacity="0" />
         </radialGradient>
+        <linearGradient id={`escShade${id}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#0b1a10" stopOpacity="0" />
+          <stop offset="1" stopColor="#0b1a10" stopOpacity=".55" />
+        </linearGradient>
         <clipPath id={`escClip${id}`}><path d={ESCARPMENT} /></clipPath>
       </defs>
 
@@ -286,30 +321,36 @@ export function GhatArt({ label }: ArtProps) {
         {farBand.map((c, i) => <ellipse key={i} cx={f(c.cx)} cy={f(c.cy)} rx={f(c.rx)} ry={f(c.ry)} fill={u("cloud")} opacity=".8" />)}
       </g>
 
-      <path d={ESCARPMENT} fill={u("esc")} />
+      <path d={ESCARPMENT} fill="#4f9636" />
       <g clipPath={u("escClip")}>
+        <path d={ESCARPMENT} fill={u("esc")} transform="translate(0 15)" />
         {cliffLines.map((l, i) => (
-          <path key={i} d={`M${f(l.x)} 230 L${f(l.x + l.lean)} 480`} stroke={l.light ? "#5d6a64" : "#101311"} strokeWidth={f(l.w)} opacity={l.light ? 0.35 : 0.55} />
+          <path key={i} d={`M${f(l.x)} 230 L${f(l.x + l.lean)} 480`} stroke={l.light ? "#66746d" : "#0e110f"} strokeWidth={f(l.w)} opacity={l.light ? 0.3 : 0.5} />
         ))}
-        {[298, 360, 418].map((y) => (
-          <path key={y} d={`M1080 ${y} C1250 ${y - 8} 1400 ${y + 6} 1620 ${y - 4} L1620 ${y + 12} C1400 ${y + 20} 1250 ${y + 6} 1080 ${y + 14} Z`} fill="#3d7a31" opacity=".9" />
+        <rect x="1080" y="200" width="540" height="300" fill={u("escShade")} />
+        {ledges.map((l, i) => (
+          <g key={i}>
+            <path d={l.drips} fill="#2c6629" />
+            <path d={l.body} fill="#3c7a2f" />
+            <path d={l.top} fill="none" stroke="#72b545" strokeWidth="2" opacity=".8" />
+          </g>
         ))}
-        {moss.map((d, i) => <path key={i} d={d} fill={i % 2 ? "#47862f" : "#2f6a2b"} opacity=".8" />)}
-        <path d="M1140 252 C1160 234 1180 228 1210 226 L1600 214 L1600 240 L1210 250 C1185 252 1165 258 1140 272 Z" fill="#6aae3b" />
+        <TreeClumps trees={capTrees} />
         <g fill="none" strokeLinecap="round">
-          <path d="M1330 238 C1329 280 1333 330 1330 380 C1328 410 1333 440 1331 470" stroke="#ffffff" strokeWidth="18" opacity=".14" />
-          <path d="M1330 238 C1329 280 1333 330 1330 380 C1328 410 1333 440 1331 470" stroke={u("water")} strokeWidth="6" />
-          <path className="gs-fall" d="M1330 238 C1329 280 1333 330 1330 380 C1328 410 1333 440 1331 470" stroke="#ffffff" strokeWidth="3" strokeDasharray="10 26" />
-          <path d="M1452 234 C1451 262 1455 290 1452 312" stroke={u("water")} strokeWidth="3" />
-          <path className="gs-fall gs-fall--b" d="M1452 234 C1451 262 1455 290 1452 312" stroke="#ffffff" strokeWidth="1.8" strokeDasharray="7 18" />
+          <path d="M1330 228 C1329 280 1333 330 1330 380 C1328 410 1333 440 1331 470" stroke="#ffffff" strokeWidth="18" opacity=".12" />
+          <path d="M1330 228 C1329 280 1333 330 1330 380 C1328 410 1333 440 1331 470" stroke={u("water")} strokeWidth="6" />
+          <path className="gs-fall" d="M1330 228 C1329 280 1333 330 1330 380 C1328 410 1333 440 1331 470" stroke="#ffffff" strokeWidth="3" strokeDasharray="10 26" />
+          <path d="M1452 233 C1451 262 1455 290 1452 312" stroke={u("water")} strokeWidth="3" />
+          <path className="gs-fall gs-fall--b" d="M1452 233 C1451 262 1455 290 1452 312" stroke="#ffffff" strokeWidth="1.8" strokeDasharray="7 18" />
         </g>
-        <ellipse cx="1331" cy="306" rx="26" ry="7" fill={u("cloud")} />
-        <ellipse cx="1331" cy="368" rx="30" ry="8" fill={u("cloud")} />
-        <ellipse cx="1452" cy="312" rx="18" ry="5" fill={u("cloud")} />
+        <ellipse cx="1331" cy="306" rx="18" ry="6" fill={u("cloud")} opacity=".8" />
+        <ellipse cx="1331" cy="368" rx="22" ry="7" fill={u("cloud")} opacity=".8" />
+        <ellipse cx="1452" cy="312" rx="12" ry="4" fill={u("cloud")} opacity=".8" />
       </g>
 
+      <path d="M0 362 L70 346 L190 342 L226 358 L410 362 L452 338 L640 332 L676 350 L900 344 L1100 340 L1100 460 L0 460 Z" fill="#5d8a6c" opacity=".9" />
       <path d={MID_HILL} fill={u("mid")} />
-      <path d="M0 432 C90 404 200 378 330 376 C420 376 476 396 530 420 L530 446 C470 424 420 410 330 410 C220 410 100 440 0 470 Z" fill="#232925" opacity=".85" />
+      <path d="M20 428 C120 402 220 382 330 380 C410 380 470 398 520 420 L522 432 C470 412 410 396 330 396 C220 398 120 420 20 446 Z" fill="#232925" opacity=".6" />
       <TreeClumps trees={midTrees} />
       <House x={214} y={372} s={0.7} wall="#efe6d2" roof="#8796a1" />
       <House x={236} y={376} s={0.6} wall="#e3c6a0" roof="#b5442c" />
@@ -337,13 +378,18 @@ export function GhatArt({ label }: ArtProps) {
       {LEGS.map((leg, i) => (
         <g key={i}>
           <Road leg={leg} />
+          <path d={pathOf(leg.p, 1)} fill="none" stroke="#1d5222" strokeLinecap="round" strokeWidth={f(leg.gap * 0.9 + leg.w * 0.4)}
+            transform={`translate(0 ${f(leg.w * 0.85 + leg.gap * 0.45)})`} opacity=".5" />
           <TreeClumps trees={legTrees(leg)} />
           {i === 3 && (
             <>
-              <path d="M748 548 C760 544 784 544 796 548 L806 632 L738 632 Z" fill="#1c201e" />
+              <path d={blob(771, 592, 30, 46, 61)} fill="#262c28" />
+              <path d={blob(752, 600, 10, 22, 62)} fill="#2f6a2b" opacity=".9" />
+              <path d={blob(792, 584, 9, 20, 63)} fill="#3c7a2f" opacity=".9" />
               <g fill="none" strokeLinecap="round">
-                <path d="M771 548 C769 570 775 592 771 606 C769 616 773 624 771 632" stroke={u("water")} strokeWidth="7" />
-                <path className="gs-fall" d="M771 548 C769 570 775 592 771 606 C769 616 773 624 771 632" stroke="#fff" strokeWidth="3" strokeDasharray="8 16" />
+                <path d="M771 548 C769 570 775 592 771 606 C769 616 773 624 771 632" stroke="#fff" strokeWidth="22" opacity=".14" />
+                <path d="M771 548 C769 570 775 592 771 606 C769 616 773 624 771 632" stroke={u("water")} strokeWidth="10" />
+                <path className="gs-fall" d="M771 548 C769 570 775 592 771 606 C769 616 773 624 771 632" stroke="#fff" strokeWidth="4" strokeDasharray="8 16" />
               </g>
               <ellipse cx="771" cy="626" rx="28" ry="8" fill={u("cloud")} />
               <g className="gs-bus">
@@ -381,9 +427,13 @@ export function GhatArt({ label }: ArtProps) {
         <ellipse cx="120" cy="250" rx="320" ry="30" fill={u("cloud")} opacity=".7" />
       </g>
 
-      <g className="gs-rays" fill={u("ray")}>
-        <polygon points="1210,-20 1290,-20 980,700 820,700" />
-        <polygon points="1320,-20 1370,-20 1260,700 1160,700" />
+      <g className="gs-rays" fill={u("ray")} opacity=".5">
+        {[0, 14, 30].map((k) => (
+          <g key={k}>
+            <polygon points={`${1210 - k},-20 ${1290 + k},-20 ${980 + k * 2},700 ${820 - k * 2},700`} />
+            <polygon points={`${1320 - k},-20 ${1370 + k},-20 ${1260 + k * 2},700 ${1160 - k * 2},700`} />
+          </g>
+        ))}
       </g>
       <rect width="1600" height="700" fill={u("grade")} />
       <rect width="1600" height="700" fill={u("vig")} />
