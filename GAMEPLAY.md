@@ -1,5 +1,7 @@
 # Deadshift — how players see it vs how it works
 
+> The home page (`/`) is now the Game Store; Deadshift is at `/deadshift`. For Ghat Express (the bus free drive at `/bus`) controls, see the README.
+
 ## What you see (no “levels”)
 
 - **Deadshift** — a haunted office building, not an RPG level ladder.

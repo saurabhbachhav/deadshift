@@ -209,7 +209,7 @@ export function App({ invite, shareOrigin }: { invite: string; shareOrigin: stri
     setPersonalBgmMute(muted);
     if (muted) stopMusic();
   };
-  const link = `${shareOrigin ?? (typeof location === "undefined" ? "" : location.origin)}/?room=${session.code}`;
+  const link = `${shareOrigin ?? (typeof location === "undefined" ? "" : location.origin)}/deadshift?room=${session.code}`;
   const me = snap?.players.find((p) => p.id === session.id);
   const playing = snap?.phase === "play";
 

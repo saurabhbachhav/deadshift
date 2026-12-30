@@ -18,10 +18,10 @@ const shareTechMono = Share_Tech_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Deadshift",
-  description: "Co-op office horror — 10 minutes to escape. Browser FPS for up to six colleagues.",
+  title: { default: "Game Store", template: "%s · Game Store" },
+  description: "Pick a game: Deadshift, the co-op office zombie FPS, or Ghat Express, a Himalayan bus free-drive.",
   icons: {
-    icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23100c0b'/><text x='16' y='23' font-size='18' font-family='monospace' font-weight='bold' text-anchor='middle' fill='%23ff3b2f'>D</text></svg>",
+    icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23100c0b'/><path d='M6 22 L13 11 L17 17 L20 13 L26 22 Z' fill='%23f5a623'/></svg>",
   },
 };
 

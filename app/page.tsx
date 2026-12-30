@@ -1,12 +1,17 @@
-import { headers } from "next/headers";
-import { GameShell } from "@/client/GameShell";
-import { lanAddress } from "@/server/lan";
+import { redirect } from "next/navigation";
+import { Store } from "@/client/store/Store";
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ room?: string | string[] }> }) {
-  const { room } = await searchParams;
-  const host = (await headers()).get("host") ?? "";
-  // A localhost link is useless to colleagues, so the host's own machine gets its Wi-Fi address to share.
-  const [, port] = /^(?:localhost|127\.0\.0\.1)(?::(\d+))?$/.exec(host) ?? [];
-  const lan = port ? lanAddress() : null;
-  return <GameShell invite={typeof room === "string" ? room : ""} shareOrigin={lan ? `http://${lan}:${port}` : null} />;
+type Params = Record<string, string | string[] | undefined>;
+
+export default async function Page({ searchParams }: { searchParams: Promise<Params> }) {
+  const params = await searchParams;
+  // Deadshift used to live here; old invite links like `/?room=ABCD` must still land in the room.
+  if (params.room !== undefined) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      for (const v of Array.isArray(value) ? value : value === undefined ? [] : [value]) query.append(key, v);
+    }
+    redirect(`/deadshift?${query}`);
+  }
+  return <Store />;
 }

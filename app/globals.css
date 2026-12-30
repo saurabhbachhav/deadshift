@@ -96,6 +96,9 @@ kbd {
 .memo :focus-visible { outline-color: #a3271c; }
 .memo .problem { color: #9b1a10; font-weight: 600; font-size: .92rem; }
 .or { text-align: center; color: #5b5546; font-size: .9rem; margin-top: .3rem; }
+.store-back { position: absolute; top: .75rem; left: clamp(.5rem, 2vw, 1.5rem); z-index: 3; font-size: .95rem; text-decoration: none; }
+.store-back:hover { text-decoration: underline; }
+body[data-mood="fun"] .store-back { color: #5f6483; }
 .home-credits { position: absolute; left: clamp(.5rem, 2vw, 1.5rem); bottom: .5rem; z-index: 2; display: grid; justify-items: start; }
 .home-credits .link { padding: .4rem; font-size: .85rem; }
 .credits-panel {

@@ -128,6 +128,7 @@ export function Home({ invite, error, busy, onJoin }: {
   return (
     <main className="home">
       <div className="doors" aria-hidden="true" />
+      <a className="link store-back" href="/">← Game Store</a>
       <section className="title">
         <div className="floor-led" aria-hidden="true">☠</div>
         <h1>Deadshift</h1>
@@ -273,6 +274,7 @@ export function Lobby({ snap, me, code, link, onStart, onLeave, onOpts }: {
     <main className="screen">
       <div className="panel lobby">
         <header className="lobby-header">
+          <a className="link" href="/" onClick={() => uiTap()}>← Game Store</a>
           <p className="brand-mark">Deadshift</p>
           <p className="lobby-tagline">
             {fun ? "Ten minutes. Every floor. Out-wit the office zombies together!" : "Ten minutes. Every floor. Get out together."}

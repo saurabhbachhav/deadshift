@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "NODE_ENV=production node --import tsx server/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test server/room.test.ts",
+    "test": "node --import tsx --test server/room.test.ts client/ghat/ghat.test.ts",
     "map": "node --import tsx scripts/bake-area.ts"
   },
   "dependencies": {
