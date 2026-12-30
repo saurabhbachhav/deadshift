@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
-import BusShell from "@/client/ghat/BusShell";
-import "@/client/ghat/ghat.css";
+import GhatShell from "@/client/ghat/ui/GhatShell";
+import "@/client/ghat/ui/ghat.css";
 
 export const metadata: Metadata = {
   title: "Ghat Express",
-  description: "Drive an old state bus up procedurally generated Himalayan switchbacks.",
+  description: "An open-world bus drive through the Western Ghats in monsoon.",
 };
 
 export default function BusPage() {
-  return <BusShell />;
+  return <GhatShell />;
 }

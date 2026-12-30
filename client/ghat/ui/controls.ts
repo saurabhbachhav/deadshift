@@ -1,0 +1,18 @@
+export const CONTROLS: [string, string][] = [
+  ["W / ↑", "Accelerate"],
+  ["S / ↓", "Brake · hold at a stop to reverse"],
+  ["A D / ← →", "Steer"],
+  ["Space", "Handbrake"],
+  ["H", "Horn"],
+  ["L", "Headlights"],
+  ["Q / E", "Indicators"],
+  ["X", "Hazards"],
+  ["T", "Auto / manual gearbox"],
+  ["Shift / Ctrl", "Gear up / down (manual)"],
+  ["C", "Change camera"],
+  ["Drag · Wheel", "Look around · zoom"],
+  ["F · N", "Weather · time of day"],
+  ["R", "Back onto the road"],
+  ["M", "Map"],
+  ["Esc", "Pause & settings"],
+];

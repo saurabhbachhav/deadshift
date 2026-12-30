@@ -5,7 +5,9 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import type { Quality } from "./world";
+import type { QualityPreset } from "../core/settings";
+
+type Quality = QualityPreset["post"];
 
 const Vignette = {
   uniforms: { tDiffuse: { value: null }, uStrength: { value: 0.25 }, uFade: { value: 0 } },
@@ -51,8 +53,10 @@ export class BusPost {
   }
 
   setNight(night: number) {
-    this.bloom.strength = 0.22 + night * 0.4;
-    this.bloom.threshold = 0.88 - night * 0.2;
+    // Bloom sees linear HDR: by day only sun glints and lamps should exceed the threshold.
+    this.bloom.strength = 0.1 + night * 0.4;
+    this.bloom.threshold = 2.4 - night * 1.6;
+    this.bloom.radius = 0.35;
     this.vignette.uniforms.uStrength.value = 0.18 + night * 0.12;
   }
 

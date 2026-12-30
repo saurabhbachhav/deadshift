@@ -1,0 +1,82 @@
+export type Quality = "low" | "medium" | "high" | "ultra";
+export type CameraMode = "chase" | "driver" | "bumper" | "orbit";
+
+export interface Settings {
+  quality: Quality;
+  /** Terrain draw distance in metres. */
+  drawDistance: number;
+  shadows: boolean;
+  /** Fraction of the device pixel ratio to render at. */
+  renderScale: number;
+  master: number;
+  engine: number;
+  ambience: number;
+  music: number;
+  musicOn: boolean;
+  transmission: "auto" | "manual";
+  showFps: boolean;
+}
+
+export interface QualityPreset {
+  drawDistance: number;
+  /** Multiplier on the terrain LOD switch distances. */
+  detail: number;
+  floraDistance: number;
+  shadows: boolean;
+  shadowMap: number;
+  renderScale: number;
+  post: "low" | "medium" | "high";
+}
+
+export const PRESETS: Record<Quality, QualityPreset> = {
+  low: { drawDistance: 1400, detail: 0.6, floraDistance: 320, shadows: false, shadowMap: 1024, renderScale: 0.75, post: "low" },
+  medium: { drawDistance: 2200, detail: 0.85, floraDistance: 520, shadows: true, shadowMap: 1024, renderScale: 0.9, post: "medium" },
+  high: { drawDistance: 3200, detail: 1, floraDistance: 760, shadows: true, shadowMap: 2048, renderScale: 1, post: "high" },
+  ultra: { drawDistance: 4500, detail: 1.35, floraDistance: 1000, shadows: true, shadowMap: 4096, renderScale: 1, post: "high" },
+};
+
+const KEY = "ghat-express:settings:v2";
+
+export function defaultSettings(): Settings {
+  const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 4 : 4;
+  const quality: Quality = cores >= 8 ? "high" : "medium";
+  const p = PRESETS[quality];
+  return {
+    quality,
+    drawDistance: p.drawDistance,
+    shadows: p.shadows,
+    renderScale: p.renderScale,
+    master: 0.8,
+    engine: 0.8,
+    ambience: 0.7,
+    music: 0.45,
+    musicOn: false,
+    transmission: "auto",
+    showFps: false,
+  };
+}
+
+export function applyPreset(s: Settings, q: Quality): Settings {
+  const p = PRESETS[q];
+  return { ...s, quality: q, drawDistance: p.drawDistance, shadows: p.shadows, renderScale: p.renderScale };
+}
+
+export function loadSettings(): Settings {
+  const base = defaultSettings();
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return base;
+    const saved = JSON.parse(raw) as Partial<Settings>;
+    return { ...base, ...saved, quality: saved.quality && saved.quality in PRESETS ? saved.quality : base.quality };
+  } catch {
+    return base;
+  }
+}
+
+export function saveSettings(s: Settings) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    /* storage full or blocked: settings simply won't persist */
+  }
+}

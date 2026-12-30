@@ -14,7 +14,8 @@ interface Game {
   blurb: string;
   tags: string[];
   accent: string;
-  art: ReactNode;
+  Art: (props: { label?: string }) => ReactNode;
+  artLabel: string;
   badge?: string;
 }
 
@@ -23,12 +24,13 @@ const GAMES: Game[] = [
     slug: "ghat",
     href: "/bus",
     title: "Ghat Express",
-    kicker: "Himalayan free drive",
-    tagline: "Take the old state bus up a thousand hairpins.",
-    blurb: "Wind up an endless ghat road past deodar forests, chai tapris and prayer flags. Rain, fog, sunsets and starry nights — just you, the horn and the mountains.",
-    tags: ["Solo · Free drive", "Driving", "Himalayas", "Chill"],
-    accent: "#f5a623",
-    art: <GhatArt />,
+    kicker: "Open-world monsoon drive",
+    tagline: "Drive the red state bus through the Western Ghats in the monsoon.",
+    blurb: "Climb winding hairpin ghat roads past waterfalls, misty ridges and tin-roofed villages. Stop for chai, run optional bus routes, watch your fuel and go wherever the road takes you.",
+    tags: ["Solo · Open world", "Driving sim", "Western Ghats", "Monsoon"],
+    accent: "#f5b223",
+    Art: GhatArt,
+    artLabel: "A red and yellow state bus climbing hairpin roads on green monsoon hills, with a waterfall on a black basalt cliff and mist drifting over the ridges.",
     badge: "New",
   },
   {
@@ -40,11 +42,13 @@ const GAMES: Game[] = [
     blurb: "The office has turned. Team up with colleagues, grab the access tokens, restore power and escape before the shift ends.",
     tags: ["Co-op · 1–6 players", "FPS", "Zombies", "Online rooms"],
     accent: "#ff3b2f",
-    art: <DeadshiftArt />,
+    Art: DeadshiftArt,
+    artLabel: "A dark office corridor lit by a red alarm, with a zombie silhouette in front of a lift door.",
   },
 ];
 
 const tilt = (e: PointerEvent<HTMLElement>) => {
+  if (e.pointerType !== "mouse") return;
   const el = e.currentTarget;
   const r = el.getBoundingClientRect();
   el.style.setProperty("--rx", `${((e.clientY - r.top) / r.height - 0.5) * -6}deg`);
@@ -55,6 +59,8 @@ const tilt = (e: PointerEvent<HTMLElement>) => {
 const untilt = (e: PointerEvent<HTMLElement>) => {
   e.currentTarget.style.setProperty("--rx", "0deg");
   e.currentTarget.style.setProperty("--ry", "0deg");
+  e.currentTarget.style.setProperty("--mx", "50%");
+  e.currentTarget.style.setProperty("--my", "50%");
 };
 
 function PlayIcon() {
@@ -74,9 +80,10 @@ function Tags({ tags }: { tags: string[] }) {
 }
 
 function Hero({ game }: { game: Game }) {
+  const { Art } = game;
   return (
     <section className="gs-hero" aria-labelledby="gs-hero-title" style={{ "--accent": game.accent } as CSSProperties}>
-      <div className="gs-hero-art">{game.art}</div>
+      <div className="gs-hero-art"><Art label={game.artLabel} /></div>
       <div className="gs-hero-shade" aria-hidden="true" />
       <div className="gs-hero-copy">
         <p className="gs-kicker">{game.badge && <span className="gs-badge">{game.badge}</span>} Featured · {game.kicker}</p>
@@ -85,21 +92,23 @@ function Hero({ game }: { game: Game }) {
         <p className="gs-hero-blurb">{game.blurb}</p>
         <Tags tags={game.tags} />
         <div className="gs-hero-actions">
-          <Link className="gs-play gs-play--big" href={game.href}><PlayIcon /> Play now</Link>
-          <span className="gs-free">Free · Runs in your browser</span>
+          <Link className="gs-play gs-play--big" href={game.href} aria-label={`Play ${game.title} now`}><PlayIcon /> Play now</Link>
+          <a className="gs-ghost" href="#gs-library-title">Browse games</a>
         </div>
+        <p className="gs-free">Free · Runs in your browser · Keyboard, mouse or touch</p>
       </div>
     </section>
   );
 }
 
 function Card({ game, index }: { game: Game; index: number }) {
+  const { Art } = game;
   return (
     <li className="gs-card-wrap" style={{ "--i": index, "--accent": game.accent } as CSSProperties}>
       <Link href={game.href} className="gs-card" onPointerMove={tilt} onPointerLeave={untilt}
         aria-label={`Play ${game.title} — ${game.tags.join(", ")}`}>
         <div className="gs-card-art">
-          {game.art}
+          <Art />
           {game.badge && <span className="gs-badge gs-badge--corner">{game.badge}</span>}
           <span className="gs-card-glare" aria-hidden="true" />
         </div>
@@ -171,7 +180,7 @@ export function Store() {
         <Hero game={GAMES[0]} />
         <section className="gs-library" aria-labelledby="gs-library-title">
           <div className="gs-section-head">
-            <h2 id="gs-library-title">Choose your game</h2>
+            <h2 id="gs-library-title" tabIndex={-1}>Choose your game</h2>
             <p>Pick one and you’re in — keyboard, mouse or touch.</p>
           </div>
           <ul className="gs-grid">

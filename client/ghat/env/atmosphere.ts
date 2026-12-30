@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { Sky } from "three/addons/objects/Sky.js";
-import { clamp, lerp, smoothstep } from "./noise";
+import { clamp, lerp, smoothstep } from "../core/noise";
 
 export type Weather = "clear" | "rain" | "fog";
 export type TimeMode = "day" | "night" | "cycle";
@@ -128,7 +128,7 @@ export class Atmosphere {
       this.sun.intensity = day * lerp(3.2, 0.9, overcast);
     } else {
       this.sun.color.setRGB(0.55, 0.65, 1);
-      this.sun.intensity = lerp(0.35, 0.12, overcast);
+      this.sun.intensity = lerp(0.55, 0.22, overcast);
     }
     this.sun.position.copy(focus).addScaledVector(lightDir, 160);
     this.sun.target.position.copy(focus);
@@ -143,7 +143,7 @@ export class Atmosphere {
       sc.updateProjectionMatrix();
     }
 
-    this.hemi.intensity = lerp(0.12, lerp(0.95, 1.2, overcast), day);
+    this.hemi.intensity = lerp(0.3, lerp(0.95, 1.2, overcast), day);
     this.hemi.color.setRGB(lerp(0.35, 0.75, day), lerp(0.4, 0.83, day), lerp(0.6, 1, day));
     this.hemi.groundColor.setRGB(lerp(0.05, 0.32, day), lerp(0.05, 0.28, day), lerp(0.08, 0.2, day));
     this.amb.copy(this.hemi.color).multiplyScalar(this.hemi.intensity * 0.6);

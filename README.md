@@ -26,27 +26,40 @@ Open [http://localhost:3000](http://localhost:3000) for the **Game Store**, then
 |-------|------|
 | `/` | Game Store launcher |
 | `/deadshift` | Deadshift — co-op office zombie FPS (1–6 players, WebSocket rooms) |
-| `/bus` | Ghat Express — single-player Himalayan bus free drive (client-only, no server) |
+| `/bus` | Ghat Express — open-world MSRTC bus drive through the Western Ghats in monsoon (client-only, no server) |
 
 ### Ghat Express controls
 
 | Input | Action |
 |--------|--------|
 | W / ↑ | Accelerate |
-| S / ↓ | Brake · hold at a stop to reverse |
+| S / ↓ | Brake · hold at a stop to reverse (automatic) |
 | A D / ← → | Steer |
 | Space | Handbrake |
-| H (hold) | Pressure horn |
-| L | Headlights (auto at night/fog/rain until toggled) |
+| H (hold) | Horn |
+| L | Headlights (on automatically at night) |
 | Q / E / X | Left / right indicator / hazards |
-| C | Camera: chase → cab (driver view) → drone |
-| T | Time: day → night → dynamic cycle |
-| F | Weather: clear → rain → fog |
-| M | Music on/off |
-| R | Put the bus back on the road |
-| Esc | Pause menu (graphics quality, steering sensitivity, volumes, back to store) |
+| T | Automatic ↔ manual gearbox |
+| Shift / Ctrl | Gear up / down (manual) |
+| C | Camera: chase → driver's seat → bumper → free orbit |
+| Mouse drag · wheel | Look around · zoom |
+| F / N | Weather (clear → rain → mist) / time (day → night → cycle) |
+| R | Put the bus back on the nearest road |
+| M | Full map |
+| Esc | Pause: quality presets, draw distance, shadows, render scale, volumes, gearbox, controls |
 
-Touch screens get on-screen steering, pedals, handbrake and horn. Code: `client/ghat/` (`road.ts` + `physics.ts` are pure and unit-tested in `ghat.test.ts`; `world.ts`, `busModel.ts`, `atmosphere.ts`, `audio.ts`, `BusApp.tsx`) — all procedural, no assets.
+A gamepad works too (triggers for pedals, left stick to steer, A handbrake, bumpers for gears).
+
+Code lives in `client/ghat/`, all procedural with no downloaded assets:
+
+- `world/` — macro layout of the 8 × 8 km map (Konkan coast, basalt escarpment, Deccan plateau, places) and deterministic tree/rock scatter.
+- `roads/` — the road graph (contour-following hairpin ghats, highways, village roads, kaccha tracks), grade-limited heights, parapets, km stones, and the road meshes.
+- `terrain/` — height sampling with roads carved in, and chunked LOD terrain built in Web Workers.
+- `vehicle/` — rigid-body bus physics (raycast suspension, slip tyres, torque curve, auto/manual gearbox) and the detailed bus model with cockpit.
+- `physics/` — parapet, tree and rock colliders.
+- `game/`, `env/`, `audio/`, `ui/` — orchestration, cameras, input, sky and weather, synthesised sound, HUD and menus.
+
+`ghat.test.ts` checks road grades and junctions, terrain carving, and the bus physics (rest, acceleration, braking, steering, hill hold, reverse, and a scripted drive on the real ghat road).
 
 Development:
 
@@ -70,7 +83,7 @@ Headphones recommended.
 
 ## Scripts
 
-- `npm test` — server logic tests + Ghat Express road/physics tests
+- `npm test` — server logic tests + Ghat Express road, terrain and physics tests (`npm run test:ghat` for just the latter)
 - `npm run typecheck` — TypeScript
 - `npm run map` — refresh baked OpenStreetMap area data (optional)
 
