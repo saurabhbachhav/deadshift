@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { wrapPi } from "./core/noise";
+import { RenderPose } from "./game/renderPose";
 import { Colliders, parapetWalls, siteWalls, structureWalls } from "./physics/colliders";
 import { newHit, RoadNet, STRUCT_BRIDGE, STRUCT_TUNNEL, TUNNEL_HEIGHT } from "./roads/network";
 import { buildRouteDefs } from "./roads/routes";
@@ -559,4 +560,53 @@ test("drives over a river bridge and through a tunnel", () => {
     assert.ok(reached > b + 5, `${road.name}: got through the ${kind === STRUCT_BRIDGE ? "bridge" : "tunnel"} (${reached} of ${b})`);
     assert.ok(maxDy < 1.2, `${road.name}: stayed on the deck/floor (${maxDy.toFixed(2)} m)`);
   }
+});
+
+/** Worst error in how far the bus moves on screen per frame, as a fraction of the true distance. */
+function frameJudder(hz: number, drawn: boolean): number {
+  const step = 1 / 120;
+  const bus = new BusPhysics(plane(), null);
+  bus.place(0, 0, 0);
+  run(bus, 12, { throttle: 0.6 });
+  const pose = new RenderPose();
+  let acc = 0;
+  let z = NaN;
+  let worst = 0;
+  for (let f = 0; f < hz * 3; f++) {
+    // Display timestamps wander by a fraction of a millisecond.
+    const dt = 1 / hz + Math.sin(f * 1.7) * 0.0004;
+    acc += dt;
+    while (acc >= step) {
+      pose.capture(bus);
+      bus.step({ ...idle, throttle: 0.6 }, step);
+      acc -= step;
+    }
+    pose.blend(bus, acc / step);
+    const at = drawn ? pose.p[2] : bus.p[2];
+    if (f > 2) worst = Math.max(worst, Math.abs((at - z) / (bus.speed * dt) - 1));
+    z = at;
+  }
+  return worst;
+}
+
+test("the drawn bus moves evenly from frame to frame at any refresh rate", () => {
+  for (const hz of [60, 75, 120, 144]) {
+    assert.ok(frameJudder(hz, false) > 0.3, `${hz} Hz: the raw physics pose lurches`);
+    const j = frameJudder(hz, true);
+    assert.ok(j < 0.02, `${hz} Hz: drawn motion is even (${(j * 100).toFixed(1)}% off)`);
+  }
+});
+
+test("placing the bus elsewhere moves the drawn bus there at once", () => {
+  const bus = new BusPhysics(plane(), null);
+  const pose = new RenderPose();
+  bus.place(0, 0, 0);
+  pose.blend(bus, 0.5);
+  assert.deepEqual(pose.p, bus.p);
+  pose.capture(bus);
+  bus.step(idle, 1 / 120);
+  bus.place(400, -900, 2);
+  pose.blend(bus, 0.25);
+  assert.deepEqual(pose.p, bus.p);
+  assert.ok(pose.q.every((v, k) => Math.abs(v - bus.q[k]) < 1e-9));
 });

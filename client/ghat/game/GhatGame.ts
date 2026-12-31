@@ -41,6 +41,7 @@ import type { Site } from "../world/settlements";
 import { grassGround } from "./grassGround";
 import { CameraRig } from "./cameras";
 import { Input, type Action } from "./input";
+import { RenderPose } from "./renderPose";
 
 const STEP = 1 / 120;
 const MAX_STEPS = 10;
@@ -141,6 +142,7 @@ export class GhatGame {
   private clouds: Clouds | null = null;
   private tmpDir = new THREE.Vector3();
   private bus!: BusPhysics;
+  private pose = new RenderPose();
   private model!: BusModel;
   private rig!: CameraRig;
   private input = new Input();
@@ -649,6 +651,7 @@ export class GhatGame {
       if (wear && care.fuel <= 0) ctl.throttle = 0;
       bus.engineHealth = wear ? engineHealth(care.damage) : 1;
       while (this.acc >= STEP && n < MAX_STEPS) {
+        this.pose.capture(bus);
         const ev = bus.step(ctl, STEP);
         this.acc -= STEP;
         n++;
@@ -955,19 +958,21 @@ export class GhatGame {
 
   private syncModel(dt: number) {
     const bus = this.bus;
+    const pose = this.pose;
     const root = this.model.root;
-    const [qx, qy, qz, qw] = bus.q;
+    pose.blend(bus, this.acc / STEP);
+    const [qx, qy, qz, qw] = pose.q;
     root.quaternion.set(qx, qy, qz, qw);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(root.quaternion);
-    root.position.set(bus.p[0], bus.p[1], bus.p[2]).addScaledVector(up, -SPEC.comHeight);
-    const wheelY = bus.wheels.map((w) => w.my - w.d + SPEC.comHeight);
+    root.position.set(pose.p[0], pose.p[1], pose.p[2]).addScaledVector(up, -SPEC.comHeight);
+    const wheelY = bus.wheels.map((w, k) => w.my - pose.wheelD[k] + SPEC.comHeight);
     const gear = bus.gear === -1 ? "R" : bus.gear === 0 ? "N" : String(bus.gear);
     this.model.update({
       dt,
       time: this.time,
-      steerAngle: bus.steerAngle,
-      steeringWheel: bus.steerAngle * 11,
-      wheelSpin: bus.wheels.map((w) => w.spin),
+      steerAngle: pose.steerAngle,
+      steeringWheel: pose.steerAngle * 11,
+      wheelSpin: pose.wheelSpin,
       wheelY,
       speedKmh: bus.kmh,
       rpm: bus.rpm,
