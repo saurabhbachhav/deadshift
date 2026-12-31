@@ -8,7 +8,7 @@ export interface Ground {
   /** yHint is the height of whatever is probing, so bridges and tunnels resolve to the right level. */
   sample(x: number, z: number, out: GroundSample, yHint?: number): GroundSample;
 }
-import { PLAY_HALF } from "../world/layout";
+import { PLAY } from "../world/layout";
 import { newHit, type RoadNet } from "../roads/network";
 
 /**
@@ -633,8 +633,8 @@ export class BusPhysics {
     }
 
     // Soft world edge.
-    for (const [axis, sign] of [[0, 1], [0, -1], [2, 1], [2, -1]] as const) {
-      const over = p[axis] * sign - PLAY_HALF;
+    for (const [axis, sign, limit] of [[0, 1, PLAY.maxX], [0, -1, -PLAY.minX], [2, 1, PLAY.maxZ], [2, -1, -PLAY.minZ]] as const) {
+      const over = p[axis] * sign - limit;
       if (over > 0) {
         const n = [0, 0, 0];
         n[axis] = -sign;

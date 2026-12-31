@@ -1,10 +1,13 @@
 import { clamp, fbm, smoothstep, valueNoise } from "../core/noise";
-import { escarpmentT, forestDensity, rawHeight, SEA_LEVEL, WORLD_HALF } from "../world/layout";
+import { dryness } from "../regions/registry";
+import { dryGround } from "../regions/ground";
+import { escarpmentT, forestDensity, rawHeight, SEA_LEVEL, WORLD } from "../world/layout";
 import { riverAt } from "../world/rivers";
 import { PORTAL_SHELF, type Portal, type Terrain } from "./terrain";
 
 export const CHUNK = 256;
-export const CHUNKS = (WORLD_HALF * 2) / CHUNK;
+export const CHUNKS_X = (WORLD.maxX - WORLD.minX) / CHUNK;
+export const CHUNKS_Z = (WORLD.maxZ - WORLD.minZ) / CHUNK;
 /** Quads per chunk side for each level of detail. */
 export const LOD_SEGS = [64, 32, 16, 8] as const;
 
@@ -23,7 +26,7 @@ export interface ChunkData {
 }
 
 export function chunkOrigin(ix: number, iz: number): [number, number] {
-  return [-WORLD_HALF + ix * CHUNK, -WORLD_HALF + iz * CHUNK];
+  return [WORLD.minX + ix * CHUNK, WORLD.minZ + iz * CHUNK];
 }
 
 /** Grid vertices plus a skirt ring hanging below the edge to hide LOD cracks. */
@@ -112,6 +115,8 @@ export function groundColor(terrain: Terrain, x: number, z: number, y: number, n
   const steep = smoothstep(0.86, 0.62, ny);
   mix(out, C.moss, smoothstep(0.93, 0.8, ny) * 0.6);
   mix(out, C.basalt, steep);
+  const dry = dryness(x, z);
+  if (dry > 0) dryGround(x, z, ny, dry, out);
   const raw = rawHeight(x, z);
   const c = terrain.carve(x, z, raw);
   if (c.w > 0.02 && c.w < 0.999) {
@@ -137,7 +142,7 @@ export function groundColor(terrain: Terrain, x: number, z: number, y: number, n
   if (y < SEA_LEVEL + 3.5 && T < 0.05) mix(out, C.sand, smoothstep(SEA_LEVEL + 3.5, SEA_LEVEL + 1, y));
   if (y < SEA_LEVEL) mix(out, C.seabed, clamp(-y / 6, 0, 1));
   const wet = fbm(x / 140, z / 140, 2, 61);
-  if (wet > 0.42 && ny > 0.97 && c.w < 0.5) mix(out, C.mud, 0.6);
+  if (wet > 0.42 && ny > 0.97 && c.w < 0.5) mix(out, C.mud, 0.6 * (1 - dry));
   // Beaten earth yards around houses and shops.
   if (c.w < 0.999 && terrain.settlements.blocked(x, z, 3.5)) mix(out, C.yard, 0.75);
   const v = 0.86 + 0.28 * n2;

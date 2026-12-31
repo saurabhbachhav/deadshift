@@ -1,4 +1,5 @@
 import { clamp, mulberry32, wrapPi } from "../core/noise";
+import { connectorEnd, REGIONS, regionRoadDefs } from "../regions/registry";
 import { escarpmentX, place, rawHeight, SEED } from "../world/layout";
 import type { RoadDef, RoadKind } from "./network";
 
@@ -249,6 +250,19 @@ export function buildRouteDefs(): RoadDef[] {
     b.goTo(t.x + 20, t.z - 15, { kmax: 1 / 25, wiggle: 0.3, period: 80, stop: 12 });
     defs.push(b.def("Tiger's Leap Track", "dirt", "Devrai Road", "Tiger's Leap"));
   }
+
+  // Real regions: a ghat road over the divide, landing on the region's main road, then the baked roads.
+  REGIONS.forEach((r, k) => {
+    const c = r.connector;
+    const from = P(c.from);
+    const end = connectorEnd(r);
+    const b = new PathBuilder(from.x, from.z, c.heading, SEED + 50 + k);
+    for (const v of c.via) b.goTo(v.x, v.z, { kmax: v.kmax, wiggle: v.wiggle, stop: v.stop });
+    b.goTo(end.x, end.z, { kmax: 1 / 35, wiggle: 0, stop: 6 });
+    b.pts.push(end);
+    defs.push(b.def(c.name, "ghat", from.name, r.region.data.roads[0].to));
+    defs.push(...regionRoadDefs(r));
+  });
 
   return defs;
 }

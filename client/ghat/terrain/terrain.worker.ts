@@ -3,7 +3,7 @@ import { buildRouteDefs } from "../roads/routes";
 import { scatterCell, SCATTER_CELL } from "../world/scatter";
 import { buildChunk, CHUNK, chunkOrigin } from "./chunkData";
 import { Terrain } from "./terrain";
-import { WORLD_HALF } from "../world/layout";
+import { WORLD } from "../world/layout";
 
 export interface ChunkRequest {
   id: number;
@@ -30,8 +30,8 @@ scope.onmessage = (e) => {
   let trees: Float32Array | null = null;
   if (req.trees) {
     const [ox, oz] = chunkOrigin(req.ix, req.iz);
-    const c0x = Math.floor((ox + WORLD_HALF) / SCATTER_CELL);
-    const c0z = Math.floor((oz + WORLD_HALF) / SCATTER_CELL);
+    const c0x = Math.floor((ox - WORLD.minX) / SCATTER_CELL);
+    const c0z = Math.floor((oz - WORLD.minZ) / SCATTER_CELL);
     const per = CHUNK / SCATTER_CELL;
     const parts: Float32Array[] = [];
     let total = 0;

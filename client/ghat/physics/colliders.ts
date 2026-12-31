@@ -1,6 +1,6 @@
 import { bridgeHalfWidth, type RoadNet, STRUCT_BRIDGE, STRUCT_NONE, TUNNEL_HEIGHT, tunnelHalfWidth } from "../roads/network";
 import type { Terrain } from "../terrain/terrain";
-import { WORLD_HALF } from "../world/layout";
+import { WORLD } from "../world/layout";
 import { colliderRadius, SCATTER_CELL, scatterCell, STRIDE } from "../world/scatter";
 import { SITE_FOOTPRINTS, type Site, siteOutline } from "../world/settlements";
 
@@ -27,7 +27,7 @@ export interface Circle {
 }
 
 const CELL = 32;
-const GRID = (WORLD_HALF * 2) / CELL;
+const GRID = (WORLD.maxX - WORLD.minX) / CELL;
 
 /** Parapet walls along every flagged road edge, offset just inside the shoulder. */
 export function parapetWalls(net: RoadNet): Wall[] {
@@ -106,10 +106,10 @@ export class Colliders {
 
   constructor(private terrain: Terrain, readonly walls: Wall[]) {
     walls.forEach((w, idx) => {
-      const x0 = Math.floor((Math.min(w.ax, w.bx) + WORLD_HALF) / CELL);
-      const x1 = Math.floor((Math.max(w.ax, w.bx) + WORLD_HALF) / CELL);
-      const z0 = Math.floor((Math.min(w.az, w.bz) + WORLD_HALF) / CELL);
-      const z1 = Math.floor((Math.max(w.az, w.bz) + WORLD_HALF) / CELL);
+      const x0 = Math.floor((Math.min(w.ax, w.bx) - WORLD.minX) / CELL);
+      const x1 = Math.floor((Math.max(w.ax, w.bx) - WORLD.minX) / CELL);
+      const z0 = Math.floor((Math.min(w.az, w.bz) - WORLD.minZ) / CELL);
+      const z1 = Math.floor((Math.max(w.az, w.bz) - WORLD.minZ) / CELL);
       for (let cz = z0; cz <= z1; cz++) {
         for (let cx = x0; cx <= x1; cx++) {
           const key = cz * GRID + cx;
@@ -125,10 +125,10 @@ export class Colliders {
   wallsNear(x: number, z: number, r: number, out: Wall[]): Wall[] {
     out.length = 0;
     const seen = new Set<number>();
-    const x0 = Math.floor((x - r + WORLD_HALF) / CELL);
-    const x1 = Math.floor((x + r + WORLD_HALF) / CELL);
-    const z0 = Math.floor((z - r + WORLD_HALF) / CELL);
-    const z1 = Math.floor((z + r + WORLD_HALF) / CELL);
+    const x0 = Math.floor((x - r - WORLD.minX) / CELL);
+    const x1 = Math.floor((x + r - WORLD.minX) / CELL);
+    const z0 = Math.floor((z - r - WORLD.minZ) / CELL);
+    const z1 = Math.floor((z + r - WORLD.minZ) / CELL);
     for (let cz = z0; cz <= z1; cz++) {
       for (let cx = x0; cx <= x1; cx++) {
         const list = this.wallGrid.get(cz * GRID + cx);
@@ -145,10 +145,10 @@ export class Colliders {
 
   circlesNear(x: number, z: number, r: number, out: Circle[]): Circle[] {
     out.length = 0;
-    const x0 = Math.floor((x - r + WORLD_HALF) / SCATTER_CELL);
-    const x1 = Math.floor((x + r + WORLD_HALF) / SCATTER_CELL);
-    const z0 = Math.floor((z - r + WORLD_HALF) / SCATTER_CELL);
-    const z1 = Math.floor((z + r + WORLD_HALF) / SCATTER_CELL);
+    const x0 = Math.floor((x - r - WORLD.minX) / SCATTER_CELL);
+    const x1 = Math.floor((x + r - WORLD.minX) / SCATTER_CELL);
+    const z0 = Math.floor((z - r - WORLD.minZ) / SCATTER_CELL);
+    const z1 = Math.floor((z + r - WORLD.minZ) / SCATTER_CELL);
     for (let cz = z0; cz <= z1; cz++) {
       for (let cx = x0; cx <= x1; cx++) {
         for (const c of this.cell(cx, cz)) {

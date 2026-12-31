@@ -1,6 +1,8 @@
 import { mulberry32 } from "../core/noise";
 import { newHit, type Road, type RoadNet, SPACING, STRUCT_NONE } from "../roads/network";
-import { PLACES, type Place, SEA_LEVEL, WORLD_HALF } from "./layout";
+import { nalaAt, REGIONS, regionProgram } from "../regions/registry";
+import { RURAL_FOOTPRINTS } from "./kit/ruralFootprints";
+import { PLACES, type Place, SEA_LEVEL, WORLD } from "./layout";
 import { riverAt } from "./rivers";
 
 /** Mirrors world/kit FOOTPRINTS (kept here so the terrain worker need not load three); a test keeps them equal. */
@@ -17,6 +19,7 @@ export const SITE_FOOTPRINTS = {
   viewpointParking: { halfW: 6.0, halfD: 2.8, height: 2.2 },
   policeChowki: { halfW: 1.3, halfD: 1.3, height: 3.3 },
   waterTank: { halfW: 2.45, halfD: 2.45, height: 11.85 },
+  ...RURAL_FOOTPRINTS,
 } as const;
 
 export type SiteKind = keyof typeof SITE_FOOTPRINTS;
@@ -93,7 +96,7 @@ export class Settlements {
 
   constructor(private net: RoadNet, private ground: SiteGround) {
     for (const p of PLACES) {
-      const program = PROGRAM[p.kind];
+      const program = regionProgram(p.id) ?? PROGRAM[p.kind];
       if (program) this.settle(p, program);
     }
     for (const w of WAYSIDE) {
@@ -103,6 +106,12 @@ export class Settlements {
       for (let d = 0; d < 60; d++) {
         const i = i0 + (d % 2 ? -1 : 1) * Math.ceil(d / 2) * 2;
         if (this.tryFront(r, i, 1, w.kind, `${w.road}#${i}`, 0) || this.tryFront(r, i, -1, w.kind, `${w.road}#${i}`, 0)) break;
+      }
+    }
+    for (const { region } of REGIONS) {
+      for (const f of region.data.farms) {
+        // OSM outlines put the long side along local x; the kit's long side is x too.
+        this.tryAt(f.len > 11 ? "kandaChaal" : "ruralHouse", f.x, f.z, f.rot - Math.PI / 2, `farm:${region.data.id}`);
       }
     }
   }
@@ -151,27 +160,38 @@ export class Settlements {
     const z = r.z[i] - Math.sin(h) * setback * side;
     // Front (+z local) faces the road: local +z → (sin rot, cos rot) must point back toward the centreline.
     const rot = Math.atan2(-Math.cos(h) * side, Math.sin(h) * side);
+    // Floors sit at road level (a kerb up), so buses can pull in; the pad cuts or fills the rest.
+    return this.tryPlot(kind, x, z, rot, r.y[i] + 0.15, place, r.id, i);
+  }
+
+  /** A real farm building from OpenStreetMap, levelled at its own ground. */
+  tryAt(kind: SiteKind, x: number, z: number, rot: number, place: string): boolean {
+    return this.tryPlot(kind, x, z, rot, this.ground.height(x, z) + 0.15, place, -1, 0);
+  }
+
+  private tryPlot(kind: SiteKind, x: number, z: number, rot: number, y: number, place: string, road: number, i: number): boolean {
+    const f = SITE_FOOTPRINTS[kind];
     const site = { kind, x, z, rot };
-    if (Math.abs(x) > WORLD_HALF - 60 || Math.abs(z) > WORLD_HALF - 60) return false;
+    if (x < WORLD.minX + 60 || x > WORLD.maxX - 60 || z < WORLD.minZ + 60 || z > WORLD.maxZ - 60) return false;
     const corners = footprintCorners(site, 1.2);
     let lo = Infinity;
     let hi = -Infinity;
     for (const [cx, cz] of corners) {
-      const road = this.net.nearest(cx, cz, 30, hit);
-      if (road && road.dist < road.road.flat + 0.8) return false;
+      const near = this.net.nearest(cx, cz, 30, hit);
+      if (near && near.dist < near.road.flat + 0.8) return false;
       const river = riverAt(cx, cz);
       if (river && river.d < river.halfW + 6) return false;
+      const nala = nalaAt(cx, cz);
+      if (nala && nala.d < nala.hw + 8) return false;
       const y = this.ground.height(cx, cz);
       lo = Math.min(lo, y);
       hi = Math.max(hi, y);
     }
-    // Floors sit at road level (a kerb up), so buses can pull in; the pad cuts or fills the rest.
-    const y = r.y[i] + 0.15;
     if (hi - y > MAX_FALL || y - lo > MAX_FALL || lo < SEA_LEVEL + 1.5) return false;
     const radius = Math.hypot(f.halfW, f.halfD) + 1.5;
     if (this.near(x, z, radius + 9).some((s) => Math.hypot(s.x - x, s.z - z) < radius + Math.hypot(SITE_FOOTPRINTS[s.kind].halfW, SITE_FOOTPRINTS[s.kind].halfD) + 1.5)) return false;
     const seed = (Math.imul(Math.round(x * 7), 73856093) ^ Math.imul(Math.round(z * 7), 19349663)) >>> 0;
-    this.add({ kind, x, z, y, rot, seed, place, road: r.id, i });
+    this.add({ kind, x, z, y, rot, seed, place, road, i });
     return true;
   }
 

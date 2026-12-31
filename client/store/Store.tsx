@@ -155,7 +155,7 @@ function Credits() {
               </li>
             ))}
           </ul>
-          <p>Deadshift outdoor map data © OpenStreetMap contributors. All other models, sounds and music are CC0, MIT-licensed or original — Ghat Express is fully procedural.</p>
+          <p>Deadshift outdoor map data and Ghat Express Baglan (Vinchure) roads, villages and nalas © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> (ODbL); Baglan terrain from SRTM via AWS Terrain Tiles (public domain). All other models, sounds and music are CC0, MIT-licensed or original — Ghat Express is fully procedural.</p>
         </section>
       )}
     </div>

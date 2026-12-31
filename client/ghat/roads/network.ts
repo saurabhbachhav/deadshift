@@ -1,5 +1,5 @@
 import { clamp, wrapPi } from "../core/noise";
-import { rawHeight, WORLD_HALF } from "../world/layout";
+import { rawHeight, WORLD } from "../world/layout";
 import { riverAt } from "../world/rivers";
 
 export type RoadKind = "highway" | "ghat" | "village" | "dirt";
@@ -46,7 +46,8 @@ const TUNNEL_MIN = 20;
 /** How far a road reshapes the land around it (embankments, cuttings). */
 export const INFLUENCE = 52;
 const CELL = 32;
-const GRID = Math.ceil((WORLD_HALF * 2) / CELL);
+const GRID_X = Math.ceil((WORLD.maxX - WORLD.minX) / CELL);
+const GRID_Z = Math.ceil((WORLD.maxZ - WORLD.minZ) / CELL);
 
 export interface RoadDef {
   name: string;
@@ -56,6 +57,8 @@ export interface RoadDef {
   /** Destination shown on km stones. */
   to?: string;
   from?: string;
+  /** Overrides of the kind's spec for real roads (width, edge walls). */
+  spec?: Partial<KindSpec>;
 }
 
 export interface KmStone {
@@ -83,8 +86,8 @@ export class Road {
   readonly spec: KindSpec;
   readonly length: number;
 
-  constructor(readonly id: number, readonly name: string, readonly kind: RoadKind, pts: { x: number; z: number }[], readonly to = "", readonly from = "") {
-    this.spec = KINDS[kind];
+  constructor(readonly id: number, readonly name: string, readonly kind: RoadKind, pts: { x: number; z: number }[], readonly to = "", readonly from = "", spec?: Partial<KindSpec>) {
+    this.spec = spec ? { ...KINDS[kind], ...spec } : KINDS[kind];
     const rs = resample(pts, SPACING);
     const n = rs.length;
     this.n = n;
@@ -179,7 +182,7 @@ export class RoadNet {
   /** Adds roads in order; each road's ends snap and pin to any earlier road they touch. */
   build(defs: RoadDef[]) {
     for (const def of defs) {
-      const road = new Road(this.roads.length, def.name, def.kind, def.pts, def.to, def.from);
+      const road = new Road(this.roads.length, def.name, def.kind, def.pts, def.to, def.from, def.spec);
       this.assignHeights(road);
       this.roads.push(road);
       this.index();
@@ -364,9 +367,9 @@ export class RoadNet {
         const maxX = Math.max(r.x[i], r.x[i + 1]) + INFLUENCE;
         const minZ = Math.min(r.z[i], r.z[i + 1]) - INFLUENCE;
         const maxZ = Math.max(r.z[i], r.z[i + 1]) + INFLUENCE;
-        for (let cz = cellOf(minZ); cz <= cellOf(maxZ); cz++) {
-          for (let cx = cellOf(minX); cx <= cellOf(maxX); cx++) {
-            const key = cz * GRID + cx;
+        for (let cz = cellZ(minZ); cz <= cellZ(maxZ); cz++) {
+          for (let cx = cellX(minX); cx <= cellX(maxX); cx++) {
+            const key = cz * GRID_X + cx;
             let b = buckets.get(key);
             if (!b) buckets.set(key, (b = []));
             b.push(s);
@@ -374,17 +377,18 @@ export class RoadNet {
         }
       }
     }
-    this.cellStart = new Int32Array(GRID * GRID + 1);
+    const cells = GRID_X * GRID_Z;
+    this.cellStart = new Int32Array(cells + 1);
     let total = 0;
     for (const b of buckets.values()) total += b.length;
     this.cellItems = new Int32Array(total);
     let o = 0;
-    for (let c = 0; c < GRID * GRID; c++) {
+    for (let c = 0; c < cells; c++) {
       this.cellStart[c] = o;
       const b = buckets.get(c);
       if (b) for (const v of b) this.cellItems[o++] = v;
     }
-    this.cellStart[GRID * GRID] = o;
+    this.cellStart[cells] = o;
   }
 
   /**
@@ -392,10 +396,10 @@ export class RoadNet {
    * onto that segment (t clamped to it, tRaw not); return true to stop early.
    */
   forEachNear(x: number, z: number, cb: (road: Road, i: number, t: number, lateral: number, dist: number, tRaw: number) => boolean | void) {
-    const cx = cellOf(x);
-    const cz = cellOf(z);
-    if (cx < 0 || cz < 0 || cx >= GRID || cz >= GRID) return;
-    const c = cz * GRID + cx;
+    const cx = cellX(x);
+    const cz = cellZ(z);
+    if (cx < 0 || cz < 0 || cx >= GRID_X || cz >= GRID_Z) return;
+    const c = cz * GRID_X + cx;
     for (let k = this.cellStart[c]; k < this.cellStart[c + 1]; k++) {
       const s = this.cellItems[k];
       const r = this.roads[this.segRoad[s]];
@@ -440,9 +444,8 @@ export class RoadNet {
   }
 }
 
-function cellOf(v: number): number {
-  return Math.floor((v + WORLD_HALF) / CELL);
-}
+const cellX = (x: number) => Math.floor((x - WORLD.minX) / CELL);
+const cellZ = (z: number) => Math.floor((z - WORLD.minZ) / CELL);
 
 /** Sets runs of `!value` shorter than `min` (bounded by `value` on both sides) to `value`. */
 function fillRuns(a: Uint8Array, min: number, value: number) {

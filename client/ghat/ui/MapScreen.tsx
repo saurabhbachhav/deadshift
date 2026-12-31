@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { WORLD_HALF } from "../world/layout";
 import { allPlaces } from "../world/places";
-import { drawPlaces, MAP_PX, worldToMap } from "./mapImage";
+import { drawPlaces, MAP_H, MAP_PPM, MAP_W, worldToMap } from "./mapImage";
 import { drawPoi, drawTarget, type Poi, POI_LEGEND } from "./poi";
 
 const LEGEND: [string, string][] = [
@@ -49,8 +48,8 @@ export default function MapScreen({
     // view.scale is screen px per map px.
     const [mx, my] = worldToMap(view.cx, view.cz);
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(map, w / 2 - mx * view.scale, h / 2 - my * view.scale, MAP_PX * view.scale, MAP_PX * view.scale);
-    const ppm = (MAP_PX / (WORLD_HALF * 2)) * view.scale;
+    ctx.drawImage(map, w / 2 - mx * view.scale, h / 2 - my * view.scale, MAP_W * view.scale, MAP_H * view.scale);
+    const ppm = MAP_PPM * view.scale;
     const toScreen = (x: number, z: number): [number, number] => [w / 2 + (x - view.cx) * ppm, h / 2 + (z - view.cz) * ppm];
     drawPlaces(ctx, toScreen, 1.2, true);
     const iconScale = Math.max(0.9, Math.min(1.4, view.scale * 1.2));
@@ -92,7 +91,7 @@ export default function MapScreen({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
-  const metresPerPx = (WORLD_HALF * 2) / MAP_PX / view.scale;
+  const metresPerPx = 1 / MAP_PPM / view.scale;
   return (
     <div className="gx-overlay gx-map">
       <canvas
@@ -115,6 +114,7 @@ export default function MapScreen({
       <div className="gx-mapside">
         <h2>Sahyadri Ghats</h2>
         <p className="gx-muted">Drag to pan · scroll to zoom · M to close</p>
+        <p className="gx-muted">Baglan roads and nalas © OpenStreetMap contributors · terrain from SRTM</p>
         <ul className="gx-legend">
           {LEGEND.map(([c, l]) => (
             <li key={l}>

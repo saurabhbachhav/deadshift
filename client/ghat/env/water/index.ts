@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mulberry32 } from "../../core/noise";
 import { newHit, type RoadNet } from "../../roads/network";
-import { escarpmentT, WORLD_HALF } from "../../world/layout";
+import { escarpmentT, GHATS_HALF } from "../../world/layout";
 import { getRivers, riverAt } from "../../world/rivers";
 import { puff, rippleNormals, streaks } from "./textures";
 
@@ -191,8 +191,8 @@ export class WaterView {
       const gz = (ground.height(x, z + e) - ground.height(x, z - e)) / (2 * e);
       return [gx, gz, Math.hypot(gx, gz)];
     };
-    for (let x = -WORLD_HALF + 200; x < WORLD_HALF - 200; x += 70) {
-      for (let z = -WORLD_HALF + 200; z < WORLD_HALF - 200; z += 70) {
+    for (let x = -GHATS_HALF + 200; x < GHATS_HALF - 200; x += 70) {
+      for (let z = -GHATS_HALF + 200; z < GHATS_HALF - 200; z += 70) {
         const sx = x + (rng() - 0.5) * 60;
         const sz = z + (rng() - 0.5) * 60;
         const t = escarpmentT(sx, sz);

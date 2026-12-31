@@ -1,15 +1,21 @@
 import { clamp, lerp, smoothstep } from "../core/noise";
 import type { RoadKind, RoadNet } from "../roads/network";
-import { PLATEAU_Y, rawHeight, WORLD_HALF } from "../world/layout";
+import { dryness, REGIONS } from "../regions/registry";
+import { PLATEAU_Y, rawHeight, WORLD } from "../world/layout";
 import { allPlaces } from "../world/places";
 import { getRivers } from "../world/rivers";
 
-/** Map canvas resolution; one pixel is WORLD / MAP_PX metres. */
-export const MAP_PX = 2048;
-const SHADE_PX = 640;
+/** Map canvas pixels per world metre, and its size. */
+export const MAP_PPM = 0.25;
+export const MAP_W = Math.round((WORLD.maxX - WORLD.minX) * MAP_PPM);
+export const MAP_H = Math.round((WORLD.maxZ - WORLD.minZ) * MAP_PPM);
+/** Hillshade sample spacing in metres. */
+const SHADE_STEP = 12.8;
+const SHADE_W = Math.round((WORLD.maxX - WORLD.minX) / SHADE_STEP);
+const SHADE_H = Math.round((WORLD.maxZ - WORLD.minZ) / SHADE_STEP);
 
 export function worldToMap(x: number, z: number): [number, number] {
-  return [((x + WORLD_HALF) / (WORLD_HALF * 2)) * MAP_PX, ((z + WORLD_HALF) / (WORLD_HALF * 2)) * MAP_PX];
+  return [(x - WORLD.minX) * MAP_PPM, (z - WORLD.minZ) * MAP_PPM];
 }
 
 const ROAD_STYLE: Record<RoadKind, { w: number; casing: string; fill: string; dash?: number[] }> = {
@@ -22,20 +28,21 @@ const ROAD_STYLE: Record<RoadKind, { w: number; casing: string; fill: string; da
 /** Hillshaded relief with roads and places, drawn once. */
 export function renderMap(net: RoadNet): HTMLCanvasElement {
   const shade = document.createElement("canvas");
-  shade.width = SHADE_PX;
-  shade.height = SHADE_PX;
+  shade.width = SHADE_W;
+  shade.height = SHADE_H;
   const sctx = shade.getContext("2d")!;
-  const img = sctx.createImageData(SHADE_PX, SHADE_PX);
-  const step = (WORLD_HALF * 2) / SHADE_PX;
-  const hs = new Float32Array((SHADE_PX + 1) * (SHADE_PX + 1));
-  for (let j = 0; j <= SHADE_PX; j++) {
-    for (let i = 0; i <= SHADE_PX; i++) hs[j * (SHADE_PX + 1) + i] = rawHeight(-WORLD_HALF + i * step, -WORLD_HALF + j * step);
+  const img = sctx.createImageData(SHADE_W, SHADE_H);
+  const step = SHADE_STEP;
+  const row = SHADE_W + 1;
+  const hs = new Float32Array(row * (SHADE_H + 1));
+  for (let j = 0; j <= SHADE_H; j++) {
+    for (let i = 0; i <= SHADE_W; i++) hs[j * row + i] = rawHeight(WORLD.minX + i * step, WORLD.minZ + j * step);
   }
-  for (let j = 0; j < SHADE_PX; j++) {
-    for (let i = 0; i < SHADE_PX; i++) {
-      const h = hs[j * (SHADE_PX + 1) + i];
-      const dx = hs[j * (SHADE_PX + 1) + i + 1] - h;
-      const dz = hs[(j + 1) * (SHADE_PX + 1) + i] - h;
+  for (let j = 0; j < SHADE_H; j++) {
+    for (let i = 0; i < SHADE_W; i++) {
+      const h = hs[j * row + i];
+      const dx = hs[j * row + i + 1] - h;
+      const dz = hs[(j + 1) * row + i] - h;
       // Light from the north-west.
       const light = clamp(0.72 + (-dx * 0.7 - dz * 0.7) / step * 0.55, 0.25, 1.25);
       let r: number;
@@ -52,11 +59,15 @@ export function renderMap(net: RoadNet): HTMLCanvasElement {
         r = lerp(lerp(78, 120, t), 70, steep * 0.6);
         g = lerp(lerp(138, 132, t), 76, steep * 0.6);
         b = lerp(lerp(66, 74, t), 64, steep * 0.6);
+        const dry = dryness(WORLD.minX + i * step, WORLD.minZ + j * step);
+        r = lerp(r, 168, dry * 0.7);
+        g = lerp(g, 146, dry * 0.7);
+        b = lerp(b, 96, dry * 0.7);
         r *= light;
         g *= light;
         b *= light;
       }
-      const o = (j * SHADE_PX + i) * 4;
+      const o = (j * SHADE_W + i) * 4;
       img.data[o] = r;
       img.data[o + 1] = g;
       img.data[o + 2] = b;
@@ -66,11 +77,11 @@ export function renderMap(net: RoadNet): HTMLCanvasElement {
   sctx.putImageData(img, 0, 0);
 
   const c = document.createElement("canvas");
-  c.width = MAP_PX;
-  c.height = MAP_PX;
+  c.width = MAP_W;
+  c.height = MAP_H;
   const ctx = c.getContext("2d")!;
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(shade, 0, 0, MAP_PX, MAP_PX);
+  ctx.drawImage(shade, 0, 0, MAP_W, MAP_H);
 
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
@@ -80,13 +91,29 @@ export function renderMap(net: RoadNet): HTMLCanvasElement {
     for (let i = 0; i < r.n - 1; i++) {
       const [ax, ay] = worldToMap(r.x[i], r.z[i]);
       const [bx, by] = worldToMap(r.x[i + 1], r.z[i + 1]);
-      ctx.lineWidth = Math.max(1.5, (r.w[i] / (WORLD_HALF * 2)) * MAP_PX * 1.6);
+      ctx.lineWidth = Math.max(1.5, r.w[i] * MAP_PPM * 1.6);
       ctx.beginPath();
       ctx.moveTo(ax, ay);
       ctx.lineTo(bx, by);
       ctx.stroke();
     }
   }
+  // Dry nalas: sandy beds, dashed.
+  ctx.strokeStyle = "#8fb0b8";
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([4, 3]);
+  for (const { region } of REGIONS) {
+    for (const n of region.data.nalas) {
+      ctx.beginPath();
+      for (let i = 0; i < n.pts.length; i += 2) {
+        const [px, py] = worldToMap(n.pts[i], n.pts[i + 1]);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.setLineDash([]);
   const order: RoadKind[] = ["dirt", "village", "ghat", "highway"];
   for (const pass of ["casing", "fill"] as const) {
     for (const kind of order) {

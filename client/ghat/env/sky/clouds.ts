@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mulberry32 } from "../../core/noise";
-import { escarpmentT, WORLD_HALF } from "../../world/layout";
+import { escarpmentT, GHATS_HALF } from "../../world/layout";
 import { puff } from "../water/textures";
 
 const VERT = /* glsl */ `
@@ -128,8 +128,8 @@ export class Clouds {
     const banks: Puff[] = [];
     let tries = 0;
     while (banks.length < 420 && tries++ < 6000) {
-      const x = (rng() - 0.5) * 2 * (WORLD_HALF - 300);
-      const z = (rng() - 0.5) * 2 * (WORLD_HALF - 300);
+      const x = (rng() - 0.5) * 2 * (GHATS_HALF - 300);
+      const z = (rng() - 0.5) * 2 * (GHATS_HALF - 300);
       const t = escarpmentT(x, z);
       if (t < 0.3 || t > 0.7) continue;
       const y = height(x, z);

@@ -1,13 +1,22 @@
 import { clamp, fbm, lerp, smoothstep, valueNoise } from "../core/noise";
+import { regionPlaces, regionsMaxX, shapeRegions } from "../regions/registry";
 import { carveRivers } from "./rivers";
 
 /**
  * World frame: x east, z south (north is -z), y up, metres.
- * The playable square is ±WORLD_HALF; the Arabian Sea lies west, the Deccan plateau east,
- * and the terraced basalt escarpment of the Sahyadri runs north–south between them.
+ * The Ghats square spans ±4096; the Arabian Sea lies west, the Deccan plateau east, and the
+ * terraced basalt escarpment of the Sahyadri runs north–south between them. Real regions
+ * (regions/registry.ts) extend the world east, in whole chunks.
  */
-export const WORLD_HALF = 4096;
-export const PLAY_HALF = 3950;
+export const GHATS_HALF = 4096;
+export const WORLD = {
+  minX: -GHATS_HALF,
+  maxX: -GHATS_HALF + Math.ceil((regionsMaxX(GHATS_HALF) + GHATS_HALF) / 256) * 256,
+  minZ: -GHATS_HALF,
+  maxZ: GHATS_HALF,
+} as const;
+/** Soft wall for the bus, inside the world edge. */
+export const PLAY = { minX: WORLD.minX + 146, maxX: WORLD.maxX - 146, minZ: WORLD.minZ + 146, maxZ: WORLD.maxZ - 146 } as const;
 export const SEA_LEVEL = 0;
 export const PLATEAU_Y = 640;
 export const SEED = 1947;
@@ -65,11 +74,13 @@ export function baseHeight(x: number, z: number): number {
   h = lerp(h, -22, sea);
 
   // Hills rise steeply at the north, south and east map edges so the world ends gracefully.
-  const edge = Math.max(Math.abs(z), x);
+  const edge = Math.max(Math.abs(z), x - (WORLD.maxX - GHATS_HALF));
   const rim = smoothstep(3550, 4060, edge);
   h += rim * (380 + 160 * fbm(x / 400, z / 400, 3, 31)) * (1 - sea);
 
-  // Small-scale relief.
+  h = shapeRegions(x, z, h);
+
+  // Small-scale relief, the same everywhere so the ground feels the same under the wheels.
   h += 4.5 * fbm(x / 70, z / 70, 3, 41) + 1.2 * fbm(x / 13, z / 13, 2, 43);
   return h;
 }
@@ -107,6 +118,7 @@ export const PLACES: Place[] = [
   { id: "sunset-point", name: "Sunset Point", kind: "viewpoint", x: 260, z: -60, r: 90 },
   { id: "kokan-kada", name: "Kokan Kada", kind: "viewpoint", x: -80, z: -2350, r: 90 },
   { id: "tiger-leap", name: "Tiger's Leap", kind: "viewpoint", x: 900, z: 1650, r: 90 },
+  ...regionPlaces(),
 ];
 
 export function place(id: string): Place {

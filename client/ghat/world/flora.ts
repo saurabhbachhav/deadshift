@@ -125,9 +125,94 @@ function rock(near: boolean): THREE.BufferGeometry {
   return colored(b, 0x3b3936, 0.35, 100);
 }
 
+const OLIVE = 0x5a6a2c;
+const OLIVE_DARK = 0x46552a;
+const DUST = 0x7d8442;
+
+/** Neem / mango / tamarind: dense, rounded, dusty olive crown on a short thick trunk. */
+function dryTree(near: boolean): THREE.BufferGeometry {
+  const parts = [colored(trunk(3.6, 0.5, 0.32, near ? 7 : 5), 0x54412f, 0.2, 4)];
+  const blobs: [number, number, number, number][] = near
+    ? [[0, 5.6, 0, 3.6], [2.4, 5.0, 0.8, 2.6], [-2.2, 5.2, -0.9, 2.8], [0.6, 6.9, -0.6, 2.5], [-0.8, 4.9, 2.1, 2.3]]
+    : [[0, 5.4, 0, 4.4]];
+  blobs.forEach(([x, y, z, r], i) => {
+    const b = blob(r, near ? 1 : 0, 110 + i, 0.72);
+    b.translate(x, y, z);
+    parts.push(colored(b, i % 2 ? OLIVE : OLIVE_DARK, 0.3, 120 + i));
+  });
+  return mergeGeometries(parts)!;
+}
+
+/** Babul (Acacia nilotica): crooked thin trunk, wide flat umbrella of sparse feathery foliage. */
+function babul(near: boolean): THREE.BufferGeometry {
+  const t = trunk(3.4, 0.2, 0.12, near ? 5 : 4);
+  t.rotateZ(0.12);
+  const parts = [colored(t, 0x3e3226, 0.2, 5)];
+  if (near) for (const a of [0.3, 2.4, 4.4]) {
+    const br = trunk(1.8, 0.09, 0.05, 4);
+    br.rotateZ(0.9);
+    br.rotateY(a);
+    br.translate(0.4, 3.0, 0);
+    parts.push(colored(br, 0x3e3226, 0.2, 6));
+  }
+  const n = near ? 4 : 1;
+  for (let i = 0; i < n; i++) {
+    const b = blob(near ? 2.2 : 3.2, near ? 1 : 0, 130 + i, 0.28);
+    const a = (i / n) * Math.PI * 2;
+    b.translate(near ? Math.cos(a) * 1.4 : 0, 4.2 + (i % 2) * 0.3, near ? Math.sin(a) * 1.4 : 0);
+    parts.push(colored(b, DUST, 0.35, 140 + i));
+  }
+  return mergeGeometries(parts)!;
+}
+
+/** Pomegranate bush in an orchard row, a few red fruit. */
+function pomegranate(near: boolean): THREE.BufferGeometry {
+  const parts = [colored(trunk(0.6, 0.08, 0.06, 4), 0x4a3524, 0.2, 7)];
+  const b = blob(1.1, near ? 1 : 0, 150, 0.85);
+  b.translate(0, 1.4, 0);
+  parts.push(colored(b, 0x3f5f25, 0.3, 151));
+  if (near) for (let i = 0; i < 5; i++) {
+    const f = new THREE.IcosahedronGeometry(0.11, 0);
+    const a = i * 1.3;
+    f.translate(Math.cos(a) * 0.95, 1.1 + (i % 3) * 0.3, Math.sin(a) * 0.95);
+    parts.push(colored(f, 0xb3202a, 0.2, 152 + i));
+  }
+  return mergeGeometries(parts)!;
+}
+
+/** One bay of a grape trellis: two posts, a wire and the leafy canopy along local z. */
+function vine(near: boolean): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  if (near) for (const z of [-1.5, 1.5]) {
+    const p = new THREE.BoxGeometry(0.08, 1.9, 0.08);
+    p.translate(0, 0.95, z);
+    parts.push(colored(p, 0x8a8270, 0.1, 160));
+  }
+  const canopy = new THREE.BoxGeometry(1.1, 0.55, 3.0, 1, 1, near ? 3 : 1);
+  canopy.translate(0, 1.75, 0);
+  parts.push(colored(canopy, 0x4d6e24, 0.35, 161));
+  return mergeGeometries(parts)!;
+}
+
+/** A clump of sugarcane: tall leaning stalk-blades. */
+function cane(near: boolean): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const n = near ? 7 : 3;
+  const rng = mulberry32(170);
+  for (let i = 0; i < n; i++) {
+    const p = new THREE.PlaneGeometry(0.5, 3.0, 1, 1);
+    p.translate(0, 1.5, 0);
+    p.rotateZ((rng() - 0.5) * 0.3);
+    p.rotateY((i / n) * Math.PI + rng() * 0.4);
+    p.translate((rng() - 0.5) * 1.6, 0, (rng() - 0.5) * 1.6);
+    parts.push(colored(p, i % 2 ? 0x6a8f2a : 0x83a03a, 0.25, 171 + i));
+  }
+  return mergeGeometries(parts)!;
+}
+
 /** [kind][0 = near, 1 = far] geometries. */
 export function floraGeometries(): THREE.BufferGeometry[][] {
-  const makers = [broadleaf, tall, bush, palm, rock];
+  const makers = [broadleaf, tall, bush, palm, rock, dryTree, babul, pomegranate, vine, cane];
   const out: THREE.BufferGeometry[][] = [];
   for (let k = 0; k < KIND_COUNT; k++) out.push([makers[k](true), makers[k](false)]);
   for (const pair of out) for (const g of pair) g.computeBoundingSphere();

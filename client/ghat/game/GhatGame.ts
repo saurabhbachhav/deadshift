@@ -20,16 +20,17 @@ import { type FallSpot, WaterView } from "../env/water";
 import { Colliders, parapetWalls, siteWalls, structureWalls } from "../physics/colliders";
 import { newHit, RoadNet, type Road } from "../roads/network";
 import { RoadView } from "../roads/RoadView";
+import { culvertView, findCulverts } from "../regions/culverts";
 import { buildRouteDefs } from "../roads/routes";
 import { StructureView } from "../roads/structures";
 import { Terrain } from "../terrain/terrain";
 import { TerrainView } from "../terrain/TerrainView";
-import { MAP_PX, renderMap, worldToMap, drawPlaces } from "../ui/mapImage";
+import { MAP_PPM, renderMap, worldToMap, drawPlaces } from "../ui/mapImage";
 import { BusPhysics, SPEC } from "../vehicle/busPhysics";
 import { BUMPER_CAM, BusModel, DRIVER_EYE } from "../vehicle/model/BusModel";
 import { Grass } from "../world/grass";
 import { buildKitBatch, type KitBatch } from "../world/kit";
-import { PLACES, WORLD_HALF } from "../world/layout";
+import { PLACES } from "../world/layout";
 import { allPlaces } from "../world/places";
 import { riverAt } from "../world/rivers";
 import type { Site } from "../world/settlements";
@@ -116,6 +117,7 @@ export class GhatGame {
   net!: RoadNet;
   terrain!: Terrain;
   map: HTMLCanvasElement | null = null;
+  private culverts: ReturnType<typeof culvertView> | null = null;
   private atmosphere: Atmosphere;
   private post: BusPost;
   private terrainView: TerrainView | null = null;
@@ -220,6 +222,8 @@ export class GhatGame {
     await frame();
     this.roadView = new RoadView(this.net, this.settings.shadows);
     this.scene.add(this.roadView.group);
+    this.culverts = culvertView(this.net, findCulverts(this.net));
+    this.scene.add(this.culverts.group);
     this.structures = new StructureView(this.net, this.terrain, this.settings.shadows);
     this.scene.add(this.structures.group);
     this.water = new WaterView(this.terrain, this.net);
@@ -934,7 +938,7 @@ export class GhatGame {
     ctx.drawImage(this.map, -mx, -my);
     ctx.restore();
     // Labels upright, in screen space.
-    const ppm = (MAP_PX / (WORLD_HALF * 2)) * zoom;
+    const ppm = MAP_PPM * zoom;
     const cos = Math.cos(rot);
     const sin = Math.sin(rot);
     const cx = size / 2;
@@ -1003,6 +1007,7 @@ export class GhatGame {
     this.audio?.dispose();
     this.terrainView?.dispose();
     this.roadView?.dispose();
+    this.culverts?.dispose();
     this.structures?.dispose();
     for (const k of this.kits) k.dispose();
     this.kits = [];

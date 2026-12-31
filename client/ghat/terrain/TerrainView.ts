@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { floraGeometries, floraMaterial } from "../world/flora";
-import { KIND_COUNT, STRIDE } from "../world/scatter";
-import { CHUNK, CHUNKS, chunkIndices, chunkOrigin, LOD_SEGS, type ChunkData } from "./chunkData";
+import { WORLD } from "../world/layout";
+import { Kind, KIND_COUNT, STRIDE } from "../world/scatter";
+import { CHUNK, CHUNKS_X, CHUNKS_Z, chunkIndices, chunkOrigin, LOD_SEGS, type ChunkData } from "./chunkData";
 import type { ChunkRequest } from "./terrain.worker";
 
 export interface TerrainSettings {
@@ -176,10 +177,10 @@ export class TerrainView {
     this.frame++;
     const s = this.settings;
     const range = s.drawDistance;
-    const i0 = Math.max(0, Math.floor((cx - range + 4096) / CHUNK));
-    const i1 = Math.min(CHUNKS - 1, Math.floor((cx + range + 4096) / CHUNK));
-    const j0 = Math.max(0, Math.floor((cz - range + 4096) / CHUNK));
-    const j1 = Math.min(CHUNKS - 1, Math.floor((cz + range + 4096) / CHUNK));
+    const i0 = Math.max(0, Math.floor((cx - range - WORLD.minX) / CHUNK));
+    const i1 = Math.min(CHUNKS_X - 1, Math.floor((cx + range - WORLD.minX) / CHUNK));
+    const j0 = Math.max(0, Math.floor((cz - range - WORLD.minZ) / CHUNK));
+    const j1 = Math.min(CHUNKS_Z - 1, Math.floor((cz + range - WORLD.minZ) / CHUNK));
     const wanted: { st: ChunkState; lod: number; d: number; trees: boolean }[] = [];
     let have = 0;
     let total = 0;
@@ -190,7 +191,7 @@ export class TerrainView {
         const dz = Math.max(oz - cz, 0, cz - (oz + CHUNK));
         const d = Math.hypot(dx, dz);
         if (d > range) continue;
-        const key = j * CHUNKS + i;
+        const key = j * CHUNKS_X + i;
         let st = this.chunks.get(key);
         if (!st) {
           st = { ix: i, iz: j, mesh: null, lod: -1, pending: -1, trees: null, treesPending: false, flora: [], floraLod: -1, lastWanted: 0 };
@@ -219,7 +220,7 @@ export class TerrainView {
       const req: ChunkRequest = { id, ix: w.st.ix, iz: w.st.iz, lod: w.lod, trees: w.trees };
       w.st.pending = w.lod;
       if (w.trees) w.st.treesPending = true;
-      this.requests.set(id, { key: w.st.iz * CHUNKS + w.st.ix, lod: w.lod, trees: w.trees });
+      this.requests.set(id, { key: w.st.iz * CHUNKS_X + w.st.ix, lod: w.lod, trees: w.trees });
       this.workers[id % this.workers.length].postMessage(req);
       this.inflight++;
     }
@@ -255,7 +256,7 @@ export class TerrainView {
         continue;
       }
       const m = new THREE.InstancedMesh(this.floraGeo[k][want], this.floraMat, counts[k]);
-      m.castShadow = this.settings.shadows && want === 0 && k !== 4;
+      m.castShadow = this.settings.shadows && want === 0 && k !== Kind.Rock && k < Kind.Pomegranate;
       m.receiveShadow = false;
       m.count = 0;
       meshes.push(m);
@@ -273,7 +274,7 @@ export class TerrainView {
       const s = t[o + 3];
       pos.set(t[o], t[o + 1] - 0.3, t[o + 2]);
       q.setFromAxisAngle(up, t[o + 4]);
-      scl.set(s, s * (k === 4 ? 0.8 : 1), s);
+      scl.set(s, s * (k === Kind.Rock ? 0.8 : 1), s);
       mat.compose(pos, q, scl);
       m.setMatrixAt(m.count, mat);
       const tint = t[o + 6];
