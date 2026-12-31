@@ -612,3 +612,19 @@ test("placing the bus elsewhere moves the drawn bus there at once", () => {
   assert.deepEqual(pose.p, bus.p);
   assert.ok(pose.q.every((v, k) => Math.abs(v - bus.q[k]) < 1e-9));
 });
+
+test("cuttings stay below the road for a terrain grid cell either side, so no earth shows through it", () => {
+  let n = 0;
+  let above = 0;
+  for (const r of net.roads) {
+    for (let i = 3; i < r.n - 3; i += 5) {
+      if (r.struct[i - 1] || r.struct[i] || r.struct[i + 1]) continue;
+      for (const side of [1, -1]) {
+        const p = r.point(i, side * (r.spec.hw + 3));
+        n++;
+        if (terrain.height(p.x, p.z) > r.y[i] + 0.05) above++;
+      }
+    }
+  }
+  assert.ok(above / n < 0.1, `ground above the road beside ${above} of ${n} points`);
+});

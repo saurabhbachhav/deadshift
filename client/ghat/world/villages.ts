@@ -268,7 +268,7 @@ export function layVillage(
     for (let shift = 0; shift <= 40; shift += 4) {
       const i = found.i + Math.round((at + side * shift) / SPACING);
       if (i < 3 || i > found.road.n - 4) continue;
-      const p = found.road.point(i, side * (found.road.flat + 3.6));
+      const p = found.road.point(i, side * (found.road.flat + 5.2));
       if (place({ kind: "gavFalak", x: p.x, z: p.z, rot: found.road.h[i] + (side > 0 ? Math.PI : 0), road: -1, i: 0, gap: 1, label: board })) return;
     }
   };

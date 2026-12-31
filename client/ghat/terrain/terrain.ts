@@ -44,6 +44,22 @@ interface Carve {
   onPaved: boolean;
 }
 
+/**
+ * Ground beside a road stays below it this far past the paved edge: the drawn terrain has a
+ * vertex every 4 m, so a cutting that rose any sooner showed through the road as earth wedges.
+ */
+const VERGE = 4;
+/** Hairpins keep their bank close: it is what holds a bus that runs wide. */
+const HAIRPIN_VERGE = 1.5;
+const HAIRPIN_RADIUS = 25;
+/** How fast the cutting may climb beyond the verge; squared, so hills and tunnel roofs further off are untouched. */
+const CUT_RISE = 1.5;
+
+/** Ground cut down to the roadside ceiling, except where a building pad holds it. */
+function dug(y: number, ceiling: number, pad: number): number {
+  return y > ceiling ? ceiling + (y - ceiling) * Math.min(1, pad * 8) : y;
+}
+
 /** The land as driven and rendered: raw relief with every road cut and filled into it. */
 /** Height of the trimmed hillside over a portal, above the road. */
 export const PORTAL_SHELF = TUNNEL_HEIGHT + 1.8;
@@ -124,6 +140,7 @@ export class Terrain {
     let best: Road | null = null;
     let bestD = Infinity;
     let paved = false;
+    let ceiling = Infinity;
     this.net.forEachNear(x, z, (r, i, t, _lateral, dist, tRaw) => {
       const cap = tRaw < -1e-6 || tRaw > 1 + 1e-6;
       // Land stops dead at an abutment or portal: the gorge opens, or the hill stands, beyond it.
@@ -139,6 +156,9 @@ export class Terrain {
       }
       const spec = r.spec;
       const flat = spec.hw + spec.shoulder;
+      const verge = Math.abs(r.k[i]) > 1 / HAIRPIN_RADIUS ? HAIRPIN_VERGE : VERGE;
+      const over = Math.max(0, dist - spec.hw - verge);
+      if (!shelf) ceiling = Math.min(ceiling, y0 - 0.06 * spec.shoulder + over * (CUT_RISE + over));
       let w: number;
       let ty = y0;
       if (dist <= flat) {
@@ -176,7 +196,7 @@ export class Terrain {
     // Building pads level the land and override embankment blending, easing in just off the formation edge.
     const land = this.padsReady ? this.settlements.pad(x, z, raw) : raw;
     if (wMax <= 0) {
-      out.y = land;
+      out.y = dug(land, ceiling, this.padsReady ? this.settlements.padWeight : 0);
       out.w = 0;
       out.road = null;
       out.onPaved = false;
@@ -186,6 +206,8 @@ export class Terrain {
     const padW = this.padsReady ? this.settlements.padWeight : 0;
     const wRoad = wMax * (1 - padW * clamp((1 - wMax) * 8, 0, 1));
     out.y = land + (target - land) * wRoad;
+    // Never on a carriageway or its shoulder: a lower hairpin leg must not dig out the one above.
+    if (wMax < 1) out.y = dug(out.y, ceiling, padW);
     out.w = wMax;
     out.road = wMax >= 0.999 ? best : null;
     out.onPaved = paved && wMax >= 0.999;
