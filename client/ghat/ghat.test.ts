@@ -134,7 +134,7 @@ test("bus accelerates through the gears, then brakes to a stop", () => {
   bus.place(0, 0, 0);
   run(bus, 20, { throttle: 1 });
   assert.ok(bus.kmh > 50, `speed ${bus.kmh.toFixed(1)}`);
-  assert.ok(bus.gear >= 4, `gear ${bus.gear}`);
+  assert.equal(bus.gear, SPEC.gears.length, `gear ${bus.gear}`);
   const z0 = bus.p[2];
   let t = 0;
   while (bus.kmh > 0.5 && t < 10) {
@@ -166,11 +166,177 @@ test("hill hold on the handbrake, rolls back without, climbs in a low gear, and 
   assert.ok(bus.speed < -0.5, "rolls back with no brakes");
   run(bus, 4, { handbrake: true });
   run(bus, 25, { throttle: 1 });
-  assert.ok(bus.kmh > 20 && bus.gear >= 2, `climbs 12% at ${bus.kmh.toFixed(1)} km/h in gear ${bus.gear}`);
+  assert.ok(bus.kmh > 25 && bus.gear === 1, `climbs 12% at ${bus.kmh.toFixed(1)} km/h in gear ${bus.gear}`);
   const steep = new BusPhysics(plane(0.5, 0.45), null);
   steep.place(0, 0, 0);
   run(steep, 8, { throttle: 1 });
   assert.ok(steep.p[2] < 5, `stuck on a 50% muddy slope (z=${steep.p[2].toFixed(1)})`);
+});
+
+test("three-speed box: 1 crawls, 2 for towns, 3 runs to 120 km/h; auto pulls away briskly", () => {
+  assert.equal(SPEC.gears.length, 3);
+  const tops: number[] = [];
+  for (const g of [1, 2, 3]) {
+    const bus = new BusPhysics(plane(), null);
+    bus.place(0, 0, 0);
+    bus.mode = "manual";
+    let top = 0;
+    let held = false;
+    // Pull away in 1st and shift up by hand until gear g, then hold it flat out.
+    run(bus, 90, () => {
+      top = Math.max(top, bus.kmh);
+      const shiftUp = !held && bus.gear < g && bus.rpm > 2400;
+      held = shiftUp;
+      return { throttle: 1, shiftUp };
+    });
+    assert.equal(bus.gear, g);
+    tops.push(top);
+  }
+  const marks: Record<number, number> = {};
+  const bus = new BusPhysics(plane(), null);
+  bus.place(0, 0, 0);
+  let top = 0;
+  let t = 0;
+  run(bus, 90, () => {
+    t += 1 / 120;
+    top = Math.max(top, bus.kmh);
+    for (const k of [40, 60, 100]) if (!marks[k] && bus.kmh >= k) marks[k] = t;
+    return { throttle: 1 };
+  });
+  console.log(`  gear tops ${tops.map((k) => k.toFixed(0)).join("/")} km/h; auto 0-40 ${marks[40]?.toFixed(1)} s, 0-60 ${marks[60]?.toFixed(1)} s, 0-100 ${marks[100]?.toFixed(1)} s, top ${top.toFixed(0)}`);
+  assert.ok(tops[0] >= 35 && tops[0] <= 42, `gear 1 top ${tops[0].toFixed(1)}`);
+  assert.ok(tops[1] >= 70 && tops[1] <= 80, `gear 2 top ${tops[1].toFixed(1)}`);
+  assert.ok(tops[2] >= 115 && tops[2] <= 125, `gear 3 top ${tops[2].toFixed(1)}`);
+  assert.ok(top >= 115 && top <= 125 && bus.gear === 3, `auto flat top ${top.toFixed(1)} in gear ${bus.gear}`);
+  assert.ok(marks[40] <= 8, `0-40 in ${marks[40]?.toFixed(1)} s`);
+  assert.ok(marks[60] <= 15, `0-60 in ${marks[60]?.toFixed(1)} s`);
+  assert.ok(marks[100] <= 45, `0-100 in ${marks[100]?.toFixed(1)} s`);
+});
+
+test("gear 1 hauls the bus up the steepest paved and dirt grades from a standstill", () => {
+  const steepest = (dirt: boolean) => {
+    let g = 0;
+    for (const r of net.roads) {
+      if ((r.kind === "dirt") !== dirt) continue;
+      for (let i = 4; i < r.n; i++) g = Math.max(g, Math.abs(r.y[i] - r.y[i - 4]) / 16);
+    }
+    return g;
+  };
+  for (const [grade, mu] of [[steepest(false), 1], [steepest(true), 0.72]]) {
+    const bus = new BusPhysics(plane(grade, mu), null);
+    bus.place(0, 0, 0);
+    bus.mode = "manual";
+    run(bus, 2, { handbrake: true });
+    run(bus, 20, { throttle: 1 });
+    console.log(`  ${(grade * 100).toFixed(1)}% (mu ${mu}) in gear 1: ${bus.kmh.toFixed(1)} km/h after 20 s`);
+    assert.equal(bus.gear, 1);
+    assert.ok(bus.kmh > 25 && bus.p[2] > 100, `climbs ${(grade * 100).toFixed(1)}% at ${bus.kmh.toFixed(1)} km/h (z=${bus.p[2].toFixed(0)})`);
+  }
+});
+
+test("automatic kicks down when a fast run meets a ghat climb: 2 for a 10% grade, 1 for the steepest", () => {
+  for (const [grade, maxGear] of [[0.1, 2], [0.14, 1]]) {
+    // Flat for 1.5 km, then the climb.
+    const foot = 1500;
+    const len = Math.hypot(1, grade);
+    const ground: Ground = {
+      height: (_x, z) => Math.max(0, z - foot) * grade,
+      sample: (_x, z, out: GroundSample) => {
+        const up = z > foot;
+        out.y = Math.max(0, z - foot) * grade;
+        out.nx = 0;
+        out.ny = up ? 1 / len : 1;
+        out.nz = up ? -grade / len : 0;
+        out.surface = "asphalt";
+        out.mu = 1;
+        out.drag = 0.012;
+        out.road = null;
+        return out;
+      },
+    };
+    const bus = new BusPhysics(ground, null);
+    bus.place(0, 0, 0);
+    let gearAtFoot = 0;
+    let kmhAtFoot = 0;
+    run(bus, 200, () => {
+      if (!gearAtFoot && bus.p[2] > foot) [gearAtFoot, kmhAtFoot] = [bus.gear, bus.kmh];
+      return { throttle: 1 };
+    });
+    console.log(`  hit a ${Math.round(grade * 100)}% climb at ${kmhAtFoot.toFixed(0)} km/h in gear ${gearAtFoot}; settled at ${bus.kmh.toFixed(1)} km/h in gear ${bus.gear}`);
+    assert.equal(gearAtFoot, 3);
+    assert.ok(bus.p[2] > foot + 500, "still climbing");
+    assert.ok(bus.gear >= 1 && bus.gear <= maxGear, `gear ${bus.gear} on ${Math.round(grade * 100)}%`);
+    assert.ok(bus.kmh > 30 && bus.kmh < 60, `climbs ${Math.round(grade * 100)}% at ${bus.kmh.toFixed(1)} km/h`);
+  }
+});
+
+test("at 120 km/h: steady on the straight, upright through a lane change, and brakes into a hairpin under control", () => {
+  const tilt = (b: BusPhysics) => 2 * Math.hypot(b.q[0], b.q[2]);
+  const keyLim = (kmh: number) => 1 / (1 + Math.max(0, kmh - 20) / 45);
+  const fast = () => {
+    const b = new BusPhysics(plane(), null);
+    b.place(0, 0, 0);
+    for (let t = 0; t < 90 && b.kmh < 119; t += 1 / 120) b.step({ ...idle, throttle: 1 }, 1 / 120);
+    assert.ok(b.kmh >= 119, `reached ${b.kmh.toFixed(1)} km/h`);
+    return b;
+  };
+  let bus = fast();
+  const x0 = bus.p[0];
+  let worst = 0;
+  run(bus, 10, () => {
+    worst = Math.max(worst, tilt(bus));
+    return { throttle: 1 };
+  });
+  assert.ok(Math.abs(bus.p[0] - x0) < 0.2 && worst < 0.05, `straight at 120: drift ${(bus.p[0] - x0).toFixed(2)} m, tilt ${worst.toFixed(3)}`);
+
+  bus = fast();
+  worst = 0;
+  let t = 0;
+  run(bus, 5, () => {
+    t += 1 / 120;
+    worst = Math.max(worst, tilt(bus));
+    const s = keyLim(bus.kmh);
+    return { throttle: 0.6, steer: t < 1 ? s : t < 2 ? -s : 0 };
+  });
+  assert.ok(worst < 0.35 && Math.abs(bus.yaw) < 0.1, `lane change at 120: tilt ${worst.toFixed(3)}, yaw ${bus.yaw.toFixed(2)}`);
+
+  // Straight into a 15 m left hairpin, braking on a ~3.5 m/s² profile from 120 km/h.
+  bus = fast();
+  const R = 15;
+  const L = bus.p[2] + 250;
+  const pt = (s: number): [number, number] => {
+    if (s < L) return [0, s];
+    const a = s - L;
+    if (a < Math.PI * R) return [R - R * Math.cos(a / R), L + R * Math.sin(a / R)];
+    return [2 * R, L - (a - Math.PI * R)];
+  };
+  let s = bus.p[2];
+  let dev = 0;
+  worst = 0;
+  run(bus, 40, () => {
+    let best = Infinity;
+    for (let c = s - 2; c < s + 10; c += 0.1) {
+      const [px, pz] = pt(c);
+      const d = Math.hypot(bus.p[0] - px, bus.p[2] - pz);
+      if (d < best) [best, s] = [d, c];
+    }
+    dev = Math.max(dev, best);
+    worst = Math.max(worst, tilt(bus));
+    const vb = Math.sqrt(1.6 * R);
+    const target = Math.sqrt(vb * vb + 2 * 3.5 * Math.max(0, L - s)) * 3.6;
+    const [ax, az] = pt(s + Math.max(6, (bus.kmh / 3.6) * 0.8));
+    const err = wrapPi(Math.atan2(ax - bus.p[0], az - bus.p[2]) - bus.yaw);
+    const gain = 3 / (1 + Math.max(0, bus.kmh - 40) / 40);
+    return {
+      throttle: bus.kmh < target - 3 ? 0.6 : 0,
+      brake: Math.max(0, Math.min(1, (bus.kmh - target) / 8)),
+      steer: Math.max(-1, Math.min(1, err * gain)),
+    };
+  });
+  console.log(`  hairpin from 120 km/h: max path error ${dev.toFixed(2)} m, max tilt ${worst.toFixed(3)} rad`);
+  assert.ok(s > L + Math.PI * R + 30, `came out of the hairpin (s=${(s - L).toFixed(0)} m past its start)`);
+  assert.ok(dev < 2.5, `held the line (max error ${dev.toFixed(2)} m)`);
+  assert.ok(worst < 0.4, `stayed upright (tilt ${worst.toFixed(3)})`);
 });
 
 test("reverse: holding brake at a standstill engages R and backs up", () => {

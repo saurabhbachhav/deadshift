@@ -332,8 +332,8 @@ export class Interior {
     const ink = backlit ? "#d8ffe9" : "#f2f2f2";
     ctx.fillStyle = "#0c0e0f";
     ctx.fillRect(0, 0, 256, 128);
-    dial(ctx, 64, 66, 56, Math.abs(s.speedKmh) / 100, 10, 2, (i) => String(i * 10), null, ink);
-    dial(ctx, 180, 58, 44, s.rpm / 3500, 7, 2, (i) => String(i / 2), 2800 / 3500, ink);
+    dial(ctx, 64, 66, 56, Math.abs(s.speedKmh) / 140, 14, 2, (i) => String(i * 10), null, ink);
+    dial(ctx, 180, 58, 44, s.rpm / 3500, 7, 2, (i) => String(i / 2), 2700 / 3500, ink);
     ctx.fillStyle = "#9aa";
     ctx.font = "700 8px Arial, sans-serif";
     ctx.textAlign = "center";

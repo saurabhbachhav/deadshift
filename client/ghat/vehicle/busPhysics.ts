@@ -39,14 +39,15 @@ export const SPEC = {
   antiRoll: 90000,
   maxBrake: 26000,
   /** Engine torque curve (rpm, N·m). */
-  torque: [[500, 320], [900, 540], [1300, 640], [1800, 625], [2200, 560], [2500, 450], [2750, 0]] as [number, number][],
+  torque: [[500, 520], [900, 940], [1100, 1070], [1500, 1100], [1900, 1070], [2200, 1000], [2500, 800], [2700, 530], [2850, 0]] as [number, number][],
   idleRpm: 650,
-  redRpm: 2600,
-  gears: [6.6, 4.0, 2.55, 1.62, 1.0, 0.79],
-  reverse: 6.4,
-  finalDrive: 5.0,
+  redRpm: 2700,
+  /** Three forward gears: 1 crawler for the ghats, 2 for towns and climbs, 3 for the open road. */
+  gears: [3.9, 1.95, 1.0],
+  reverse: 4.6,
+  finalDrive: 3.5,
   efficiency: 0.86,
-  governorKmh: 92,
+  governorKmh: 120,
   dragArea: 3.3,
 } as const;
 
@@ -254,7 +255,7 @@ export class BusPhysics {
       }
       if (this.gear === -1) [throttle, brake] = [brake, throttle];
     } else {
-      if (inp.shiftUp && !this.lastShiftUp && this.gear < 6) {
+      if (inp.shiftUp && !this.lastShiftUp && this.gear < SPEC.gears.length) {
         this.gear++;
         this.shiftTimer = 0.25;
         ev.shift = 1;
@@ -298,8 +299,8 @@ export class BusPhysics {
       const resist = m * G * (fwd[1] + 0.012) + 0.5 * 1.2 * SPEC.dragArea * vLong * vLong;
       const pull = (gear: number, rpmAt: number) =>
         (Math.max(throttle, 0.35) * this.torqueAt(rpmAt) * SPEC.gears[gear - 1] * SPEC.finalDrive * SPEC.efficiency) / SPEC.wheelRadius;
-      const up = throttle > 0.7 ? 2300 : 2000;
-      if (coupled > up && this.gear < 6) {
+      const up = throttle > 0.7 ? 2500 : 2000;
+      if (coupled > up && this.gear < SPEC.gears.length) {
         const next = (coupled * SPEC.gears[this.gear]) / SPEC.gears[this.gear - 1];
         if (pull(this.gear + 1, next) > resist * 1.15 || coupled > SPEC.redRpm - 50) {
           this.gear++;

@@ -419,6 +419,16 @@
   font: 800 10px/1 system-ui, sans-serif;
   text-anchor: middle;
 }
+.gx-gearpip {
+  fill: var(--gx-muted);
+  opacity: 0.55;
+  font: 800 9px/1 system-ui, sans-serif;
+  text-anchor: middle;
+}
+.gx-gearpip.on {
+  fill: var(--gx-gold);
+  opacity: 1;
+}
 .gx-bars {
   display: flex;
   flex-direction: column;

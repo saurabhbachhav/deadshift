@@ -1,5 +1,6 @@
 /** Ghat Express sound: its own AudioContext, everything synthesised, nothing shared with Deadshift. */
 
+import { SPEC } from "../vehicle/busPhysics";
 import { AmbientAudio, type AmbientState } from "./ambient";
 
 export interface Volumes { master: number; engine: number; music: number }
@@ -172,11 +173,11 @@ export class BusAudio {
     e.o2.frequency.setTargetAtTime(fire * 1.013, t, tc);
     e.sub.frequency.setTargetAtTime(fire * 0.5, t, tc);
     e.filt.frequency.setTargetAtTime(220 + o.rpm * 0.25 + o.load * 900, t, tc);
-    e.gain.gain.setTargetAtTime(live * (0.16 + o.load * 0.16 + (o.rpm / 2600) * 0.08), t, tc);
+    e.gain.gain.setTargetAtTime(live * (0.16 + o.load * 0.16 + (o.rpm / SPEC.redRpm) * 0.08), t, tc);
     e.clatterF.frequency.setTargetAtTime(fire * 9, t, tc);
     e.clatter.gain.setTargetAtTime(0.04 + o.load * 0.1, t, tc);
     e.turbo.frequency.setTargetAtTime(1400 + o.rpm * 1.4, t, 0.2);
-    e.turboG.gain.setTargetAtTime(live * o.load * (o.rpm / 2600) * 0.012, t, 0.2);
+    e.turboG.gain.setTargetAtTime(live * o.load * (o.rpm / SPEC.redRpm) * 0.012, t, 0.2);
 
     const sp = Math.abs(o.speed);
     this.wind.g.gain.setTargetAtTime(live * (0.02 + Math.min(1, sp / 25) * 0.16), t, 0.3);

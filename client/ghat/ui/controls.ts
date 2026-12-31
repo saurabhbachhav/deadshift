@@ -8,7 +8,7 @@ export const CONTROLS: [string, string][] = [
   ["Q / E", "Indicators"],
   ["X", "Hazards"],
   ["T", "Auto / manual gearbox"],
-  ["Shift / Ctrl", "Gear up / down (manual)"],
+  ["Shift / Ctrl", "Gear up / down (manual) · 1 climbs, 2 towns, 3 open road"],
   ["C", "Change camera"],
   ["Drag · Wheel", "Look around · zoom"],
   ["F · N", "Weather · time of day"],

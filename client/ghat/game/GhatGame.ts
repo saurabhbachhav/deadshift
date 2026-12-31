@@ -412,7 +412,7 @@ export class GhatGame {
         const next = this.bus.mode === "auto" ? "manual" : "auto";
         this.bus.mode = next;
         this.settings = { ...this.settings, transmission: next };
-        this.cb.onToast(next === "manual" ? "Manual gearbox — Shift up, Ctrl down" : "Automatic gearbox");
+        this.cb.onToast(next === "manual" ? "Manual 3-speed gearbox — Shift up, Ctrl down" : "Automatic gearbox");
         break;
       }
       case "camera": {
