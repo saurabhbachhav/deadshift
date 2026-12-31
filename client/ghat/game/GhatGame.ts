@@ -492,7 +492,7 @@ export class GhatGame {
       seen.add(d.place);
       out.push({ id: d.id, name: d.name, open: homes.has(d.place) || this.career.data.discovered.includes(d.place) });
     }
-    return out.sort((a, b) => a.name.localeCompare(b.name));
+    return out.sort((a, b) => Number(b.open) - Number(a.open) || a.name.localeCompare(b.name));
   }
 
   /** Put the bus at a bus stand, stopped and facing along the road. */

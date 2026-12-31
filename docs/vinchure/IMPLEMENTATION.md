@@ -83,6 +83,22 @@ road:
 
 Screenshots are in `docs/screenshots/vinchure/`.
 
+## Getting there
+
+About 20 km from the spawn, all paved:
+
+1. Climb the Ambeghat Ghat Road to the plateau (6.7 km).
+2. Take the Devrai Road south to Devrai (3.7 km).
+3. At Devrai, turn left at the green sign (Selbari Khind / Kandhane / Vinchure 9.3 km / Satana) onto the Selbari Khind Road, over the pass (3.3 km).
+4. Bear right onto SH 19 toward Kandhane (1.7 km).
+5. Turn left onto MDR 2, north (2.2 km).
+6. Turn right onto MDR 3, east (0.7 km).
+7. Turn left onto the Vinchure gaon road, north into the village (1.5 km).
+
+Every turn from step 3 on has a guide sign, and the milestones on the Selbari Khind Road count down to Vinchure. Shortcuts: "Start at Vinchure" on the start screen, the pause menu's Travel tab (Vinchure is always open), or pick Vinchure in the map's place list and "Set GPS" for a blue route line on the minimap and map.
+
+Two things used to stop buses on the way in: Devrai's bus shelter stood on the inside of the turn onto the Selbari Khind Road (buildings now keep 18 m clear of junctions), and the connector met SH 19 in a 93° kink between embankment parapets (it now curves in and joins at about 34°). `region.test.ts` drives Devrai to Vinchure past every building and wall to keep it that way.
+
 ## Attribution
 
 Map data © OpenStreetMap contributors (ODbL). Terrain: SRTM, public domain,
