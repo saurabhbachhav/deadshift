@@ -1,7 +1,7 @@
 import { clamp, fbm, smoothstep, valueNoise } from "../core/noise";
 import { dryness } from "../regions/registry";
 import { dryGround, troddenEarth, villageEarth } from "../regions/ground";
-import { escarpmentT, forestDensity, rawHeight, SEA_LEVEL, WORLD } from "../world/layout";
+import { escarpmentT, forestDensity, rideHeight, SEA_LEVEL, WORLD } from "../world/layout";
 import { riverAt } from "../world/rivers";
 import { PORTAL_SHELF, type Portal, type Terrain } from "./terrain";
 
@@ -117,7 +117,7 @@ export function groundColor(terrain: Terrain, x: number, z: number, y: number, n
   mix(out, C.basalt, steep);
   const dry = dryness(x, z);
   if (dry > 0) dryGround(x, z, ny, dry, out);
-  const raw = rawHeight(x, z);
+  const raw = rideHeight(x, z);
   const c = terrain.carve(x, z, raw);
   if (c.w > 0.02 && c.w < 0.999) {
     const k = smoothstep(0.1, 0.7, c.w) * smoothstep(0.98, 0.8, ny);

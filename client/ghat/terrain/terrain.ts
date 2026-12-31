@@ -11,7 +11,7 @@ import {
   type Road,
   type RoadNet,
 } from "../roads/network";
-import { escarpmentT, forestDensity, rawHeight, SEA_LEVEL } from "../world/layout";
+import { escarpmentT, forestDensity, rideHeight, SEA_LEVEL } from "../world/layout";
 import { riverAt } from "../world/rivers";
 import { Settlements } from "../world/settlements";
 
@@ -109,7 +109,7 @@ export class Terrain {
   }
 
   height(x: number, z: number): number {
-    return this.carve(x, z, rawHeight(x, z)).y;
+    return this.carve(x, z, rideHeight(x, z)).y;
   }
 
   /**
@@ -254,7 +254,7 @@ export class Terrain {
         return out;
       }
     }
-    const raw = rawHeight(x, z);
+    const raw = rideHeight(x, z);
     const carved = this.carve(x, z, raw);
     // carve() reuses one scratch object; copy before the normal probes overwrite it.
     const c = { y: carved.y, road: carved.road, onPaved: carved.onPaved };

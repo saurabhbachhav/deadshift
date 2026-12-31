@@ -52,6 +52,17 @@ export function rawHeight(x: number, z: number): number {
   return carveRivers(x, z, baseHeight(x, z));
 }
 
+/** How much of the 13 m bumps the ground keeps: the rest shook the bus off road. */
+const RIDE_BUMPS = 0.25;
+
+/**
+ * The land as drawn and driven on. Roads are designed from rawHeight, so smoothing here
+ * leaves every road where it is.
+ */
+export function rideHeight(x: number, z: number): number {
+  return rawHeight(x, z) - (1 - RIDE_BUMPS) * 1.2 * fbm(x / 13, z / 13, 2, 43);
+}
+
 /** The relief before rivers carve their valleys. */
 export function baseHeight(x: number, z: number): number {
   const T = escarpmentT(x, z);

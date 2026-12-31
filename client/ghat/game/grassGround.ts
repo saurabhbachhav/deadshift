@@ -1,6 +1,6 @@
 import { fbm, smoothstep } from "../core/noise";
 import type { Terrain } from "../terrain/terrain";
-import { rawHeight } from "../world/layout";
+import { rideHeight } from "../world/layout";
 import { riverAt } from "../world/rivers";
 import { dryness } from "../regions/registry";
 import { troddenEarth } from "../regions/ground";
@@ -13,7 +13,7 @@ export function grassGround(terrain: Terrain): GrassGround {
   const out: GrassSample = { y: 0, density: 0, lush: 0 };
   return {
     sample(x, z) {
-      const c = terrain.carve(x, z, rawHeight(x, z));
+      const c = terrain.carve(x, z, rideHeight(x, z));
       const y = c.y;
       const w = c.w;
       out.y = y;
