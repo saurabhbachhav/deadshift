@@ -40,6 +40,8 @@ export interface Site {
   i: number;
   /** Electric poles: offset to the pole the wires run to. */
   wire?: readonly [number, number, number];
+  /** Its pad's soft rim leaves the road's cutting alone, so no ridge of earth is left between the two. */
+  keepsCutting?: boolean;
   /** Name boards: the atlas tile lettered on them. */
   label?: TileName;
 }
@@ -81,7 +83,10 @@ const JUNCTION_CLEAR = 18;
 export const PAD_BLEND = 7;
 /** Village floors within this many metres of each other differ by at most a step. */
 const NEIGHBOUR_REACH = 5;
-const NEIGHBOUR_STEP = 0.7;
+const NEIGHBOUR_STEP = 0.45;
+
+/** Stand on the ground as it lies: a levelled pad this close to the road would bank earth onto it. */
+export const UNLEVELLED: ReadonlySet<SiteKind> = new Set<SiteKind>(["vijKhamb", "gavFalak"]);
 
 type Plot = Pick<Site, "kind" | "x" | "z" | "rot">;
 
@@ -230,9 +235,9 @@ export class Settlements {
     const around = this.near(x, z, 24);
     if (around.some((s) => overlaps(plot, s, gap))) return null;
     let floor = y ?? (range.lo + range.hi) / 2 + 0.15;
-    for (const s of around) if (overlaps(plot, s, NEIGHBOUR_REACH)) floor = clamp(floor, s.y - NEIGHBOUR_STEP, s.y + NEIGHBOUR_STEP);
+    for (const s of around) if (!UNLEVELLED.has(s.kind) && overlaps(plot, s, NEIGHBOUR_REACH)) floor = clamp(floor, s.y - NEIGHBOUR_STEP, s.y + NEIGHBOUR_STEP);
     if (range.hi - floor > MAX_FALL || floor - range.lo > MAX_FALL) return null;
-    const site: Site = { kind, x, z, y: floor, rot, seed: siteSeed(x, z), place, road, i, label };
+    const site: Site = { kind, x, z, y: floor, rot, seed: siteSeed(x, z), place, road, i, label, keepsCutting: true };
     this.add(site);
     return site;
   }
@@ -287,12 +292,22 @@ export class Settlements {
     return [...out];
   }
 
+  /** Sets poles and name boards on the finished ground, once every building's pad is levelled. */
+  standProps() {
+    for (const s of this.sites) {
+      if (!UNLEVELLED.has(s.kind)) continue;
+      s.y = this.ground.height(s.x, s.z);
+      if (s.wire) s.wire = [s.wire[0], this.ground.height(s.x + s.wire[0], s.z + s.wire[2]) - s.y, s.wire[2]];
+    }
+  }
+
   /** Land height h levelled toward the nearest building pad: flat on the footprint plus a metre, blending out over PAD_BLEND. */
   pad(x: number, z: number, h: number): number {
     let best = 0;
     this.padWeight = 0;
     let y = h;
     for (const s of this.near(x, z, PAD_BLEND + 10)) {
+      if (UNLEVELLED.has(s.kind)) continue;
       const f = SITE_FOOTPRINTS[s.kind];
       const dx = x - s.x;
       const dz = z - s.z;
@@ -306,7 +321,7 @@ export class Settlements {
       const w = t * t * (3 - 2 * t);
       if (w > best) {
         best = w;
-        this.padWeight = w;
+        this.padWeight = s.keepsCutting ? w ** 4 : w;
         y = h + (s.y - h) * w;
       }
     }

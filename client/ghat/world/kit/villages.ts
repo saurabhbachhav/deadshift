@@ -239,7 +239,7 @@ function paar(b: Builder): void {
 
 /** Electric pole; `wire` leads to the previous pole of its line. */
 function vijKhamb(b: Builder): void {
-  b.cyl(VCOL, 0x8c8a84, 0.15, 0, -0.8, 8.3, 0, 6, 0.65);
+  b.cyl(VCOL, 0x8c8a84, 0.15, 0, -2, 8.3, 0, 6, 0.65);
   const wire = b.wire;
   const along = wire ? Math.atan2(wire[0], wire[2]) : 0;
   const [ax, az] = [Math.cos(along), -Math.sin(along)];
@@ -320,7 +320,7 @@ function bailgadi(b: Builder): void {
 
 /** Village name board on two posts; `label` is its atlas tile. */
 function gavFalak(b: Builder): void {
-  for (const x of [-0.95, 0.95]) b.cyl(VCOL, STEEL, 0.05, x, -0.8, 3.3, -0.05, 6);
+  for (const x of [-0.95, 0.95]) b.cyl(VCOL, STEEL, 0.05, x, -2, 3.3, -0.05, 6);
   b.block(VCOL, 0x5f6a70, -1.3, 1.3, 2.0, 3.3, -0.04, 0.02);
   if (b.label) b.quad(b.label, 2.6, 1.3, 0, 2.65, 0.03);
 }

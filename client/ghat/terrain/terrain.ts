@@ -105,6 +105,7 @@ export class Terrain {
     this.portals = findPortals(net);
     this.settlements = new Settlements(net, this);
     this.padsReady = true;
+    this.settlements.standProps();
   }
 
   height(x: number, z: number): number {

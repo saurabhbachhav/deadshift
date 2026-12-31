@@ -10,7 +10,7 @@ import { BusPhysics, SPEC, type BusInput, type Ground } from "./vehicle/busPhysi
 import { FOOTPRINTS } from "./world/kit/buildings";
 import { regionProgram } from "./regions/registry";
 import { PLACES, rawHeight } from "./world/layout";
-import { SITE_FOOTPRINTS, siteOutline } from "./world/settlements";
+import { SITE_FOOTPRINTS, siteOutline, UNLEVELLED } from "./world/settlements";
 import { getFalls, getRivers, riverAt } from "./world/rivers";
 
 const net = new RoadNet();
@@ -532,7 +532,9 @@ test("settlements: every town and village is built up, off the roads, on level p
       const r = net.nearest(x, z, 30, hit);
       assert.ok(!r || r.dist > r.road.flat, `${s.kind} at ${s.place} clear of ${r?.road.name}`);
       // Plinths reach 0.8 m below the floor; the pad must stay well within that.
-      assert.ok(Math.abs(terrain.height(x, z) - s.y) < 0.5, `${s.kind} at ${s.place} sits on its pad`);
+      // Poles and name boards stand on the verge as it lies, on posts sunk 2 m.
+      const slack = UNLEVELLED.has(s.kind) ? 1.5 : 0.5;
+      assert.ok(Math.abs(terrain.height(x, z) - s.y) < slack, `${s.kind} at ${s.place} sits on its pad`);
     }
   }
   assert.equal(siteWalls(terrain.settlements).length, sites.length * 4);
