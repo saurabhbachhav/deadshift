@@ -19,6 +19,9 @@ export default function MapScreen({
   pois,
   target,
   discovered,
+  gps,
+  waypoint,
+  onWaypoint,
   onClose,
 }: {
   map: HTMLCanvasElement;
@@ -26,12 +29,17 @@ export default function MapScreen({
   pois: Poi[];
   target: { x: number; z: number; name: string } | null;
   discovered: string[];
+  gps: { name: string; km: number; pts: { x: number; z: number }[] } | null;
+  waypoint: string | null;
+  onWaypoint: (placeId: string | null) => void;
   onClose: () => void;
 }) {
   const found = new Set(discovered);
   const ref = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState(() => ({ cx: bus.x, cz: bus.z, scale: 0.5 }));
   const drag = useRef<{ x: number; y: number } | null>(null);
+  const [sel, setSel] = useState<string | null>(waypoint);
+  const selPlace = allPlaces().find((p) => p.id === sel) ?? null;
 
   useEffect(() => {
     const c = ref.current;
@@ -52,6 +60,20 @@ export default function MapScreen({
     const ppm = MAP_PPM * view.scale;
     const toScreen = (x: number, z: number): [number, number] => [w / 2 + (x - view.cx) * ppm, h / 2 + (z - view.cz) * ppm];
     drawPlaces(ctx, toScreen, 1.2, true);
+    if (gps && gps.pts.length > 1) {
+      ctx.lineJoin = ctx.lineCap = "round";
+      for (const [lw, col] of [[7, "rgba(10,30,60,0.8)"], [4, "#3cc8ff"]] as const) {
+        ctx.beginPath();
+        gps.pts.forEach((q, k) => {
+          const [px, py] = toScreen(q.x, q.z);
+          if (k) ctx.lineTo(px, py);
+          else ctx.moveTo(px, py);
+        });
+        ctx.lineWidth = lw;
+        ctx.strokeStyle = col;
+        ctx.stroke();
+      }
+    }
     const iconScale = Math.max(0.9, Math.min(1.4, view.scale * 1.2));
     for (const p of pois) {
       const [px, py] = toScreen(p.x, p.z);
@@ -77,7 +99,7 @@ export default function MapScreen({
     ctx.fill();
     ctx.stroke();
     ctx.restore();
-  }, [map, bus, view, pois, target]);
+  }, [map, bus, view, pois, target, gps]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -136,13 +158,34 @@ export default function MapScreen({
             Next stop: {target.name}
           </button>
         )}
+        {gps && (
+          <p className="gx-muted">
+            GPS: {gps.name} · {gps.km.toFixed(1)} km by road
+          </p>
+        )}
+        {selPlace && (
+          <button type="button" className="gx-btn primary" onClick={() => onWaypoint(waypoint === selPlace.id ? null : selPlace.id)}>
+            {waypoint === selPlace.id ? `Clear GPS to ${selPlace.name}` : `Set GPS to ${selPlace.name}`}
+          </button>
+        )}
+        {waypoint && waypoint !== sel && (
+          <button type="button" className="gx-btn" onClick={() => onWaypoint(null)}>
+            Clear GPS
+          </button>
+        )}
         <h3>
           Places · {allPlaces().filter((p) => found.has(p.id)).length}/{allPlaces().length} discovered
         </h3>
         <ul className="gx-places">
           {allPlaces().map((p) => (
             <li key={p.id} className={found.has(p.id) ? "found" : ""}>
-              <button type="button" onClick={() => setView((v) => ({ ...v, cx: p.x, cz: p.z, scale: Math.max(v.scale, 1) }))}>
+              <button
+                type="button"
+                onClick={() => {
+                  setSel(p.id);
+                  setView((v) => ({ ...v, cx: p.x, cz: p.z, scale: Math.max(v.scale, 1) }));
+                }}
+              >
                 <b>
                   {found.has(p.id) ? "✓ " : ""}
                   {p.name}

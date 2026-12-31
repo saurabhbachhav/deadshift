@@ -24,9 +24,10 @@ export const VINCHURE: RegionDef = {
       { x: 4450, z: 1900, kmax: 1 / 30, wiggle: 0, stop: 10 },
       { x: 4720, z: 2000, kmax: 1 / 30, wiggle: 0, stop: 12 },
       { x: 4800, z: 1780, kmax: 1 / 17, wiggle: 0, stop: 8 },
-      { x: 4955, z: 1640, kmax: 1 / 35, wiggle: 0, stop: 12 },
+      { x: 4880, z: 1500, kmax: 1 / 35, wiggle: 0, stop: 12 },
     ],
   },
+  guide: { home: "vinchure", via: ["selbari-khind", "kandhane"], beyond: "Satana" },
   extraPlaces: [{ id: "selbari-khind", name: "Selbari Khind", kind: "viewpoint", x: 4430, z: 1900, r: 110 }],
   programs: {
     vinchure: [

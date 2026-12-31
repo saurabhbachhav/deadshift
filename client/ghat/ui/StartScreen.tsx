@@ -2,7 +2,22 @@
 
 import { CONTROLS } from "./controls";
 
-export default function StartScreen({ progress, label, ready, error, onStart }: { progress: number; label: string; ready: boolean; error: string | null; onStart: () => void }) {
+export default function StartScreen({
+  progress,
+  label,
+  ready,
+  error,
+  onStart,
+  startAt,
+}: {
+  progress: number;
+  label: string;
+  ready: boolean;
+  error: string | null;
+  onStart: () => void;
+  /** Other places the duty can begin. */
+  startAt: { name: string; onStart: () => void }[];
+}) {
   return (
     <div className="gx-overlay gx-start">
       <div className="gx-start-art" aria-hidden>
@@ -46,6 +61,12 @@ export default function StartScreen({ progress, label, ready, error, onStart }: 
             <button type="button" className="gx-btn primary big" disabled={!ready} onClick={onStart}>
               {ready ? "Start driving" : "Loading"}
             </button>
+            {ready &&
+              startAt.map((s) => (
+                <button key={s.name} type="button" className="gx-btn" onClick={s.onStart}>
+                  Start at {s.name}
+                </button>
+              ))}
             <a className="gx-back" href="/">
               ← Back to Game Store
             </a>

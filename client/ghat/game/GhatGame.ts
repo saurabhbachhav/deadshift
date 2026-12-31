@@ -21,6 +21,9 @@ import { Colliders, parapetWalls, siteWalls, structureWalls } from "../physics/c
 import { newHit, RoadNet, type Road } from "../roads/network";
 import { RoadView } from "../roads/RoadView";
 import { culvertView, findCulverts } from "../regions/culverts";
+import { REGIONS } from "../regions/registry";
+import { guideSigns, regionKmStones, signView } from "../regions/signs";
+import { Router } from "../roads/routing";
 import { buildRouteDefs } from "../roads/routes";
 import { StructureView } from "../roads/structures";
 import { Terrain } from "../terrain/terrain";
@@ -118,6 +121,13 @@ export class GhatGame {
   terrain!: Terrain;
   map: HTMLCanvasElement | null = null;
   private culverts: ReturnType<typeof culvertView> | null = null;
+  private signs: ReturnType<typeof signView> | null = null;
+  private router!: Router;
+  /** Place the GPS leads to when no service stop is pending. */
+  private waypoint: { id: string; name: string; x: number; z: number } | null = null;
+  /** GPS line from the bus to the waypoint or next stop, along the roads. */
+  gps: { name: string; km: number; pts: { x: number; z: number }[] } | null = null;
+  private gpsTimer = 0;
   private atmosphere: Atmosphere;
   private post: BusPost;
   private terrainView: TerrainView | null = null;
@@ -206,6 +216,8 @@ export class GhatGame {
     await frame();
     this.net = new RoadNet();
     this.net.build(buildRouteDefs());
+    this.router = new Router(this.net);
+    regionKmStones(this.net, this.router);
     this.terrain = new Terrain(this.net);
     const colliders = new Colliders(this.terrain, [
       ...parapetWalls(this.net),
@@ -224,6 +236,8 @@ export class GhatGame {
     this.scene.add(this.roadView.group);
     this.culverts = culvertView(this.net, findCulverts(this.net));
     this.scene.add(this.culverts.group);
+    this.signs = signView(guideSigns(this.net, this.router, { road: 0, i: this.spawnIndex() }));
+    this.scene.add(this.signs.group);
     this.structures = new StructureView(this.net, this.terrain, this.settings.shadows);
     this.scene.add(this.structures.group);
     this.water = new WaterView(this.terrain, this.net);
@@ -300,10 +314,16 @@ export class GhatGame {
   /** Mid-climb on the main ghat, a few hairpins below Sunset Point, nose uphill. */
   private spawn() {
     const road = this.net.roads[0];
-    let i = 0;
-    while (i < road.n - 1 && road.y[i] < 300) i++;
+    const i = this.spawnIndex();
     const p = road.point(i, 1.75);
     this.bus.place(p.x, p.z, road.h[i], p.y + 1);
+  }
+
+  private spawnIndex(): number {
+    const road = this.net.roads[0];
+    let i = 0;
+    while (i < road.n - 1 && road.y[i] < 300) i++;
+    return i;
   }
 
   /** Begin driving: first user gesture, so audio may start. */
@@ -460,6 +480,65 @@ export class GhatGame {
 
   resetBus() {
     this.handle("reset");
+  }
+
+  /** Bus stands to travel to: discovered places, plus each real region's home village. */
+  travelStops(): { id: string; name: string; open: boolean }[] {
+    const seen = new Set<string>();
+    const homes = new Set(REGIONS.map((r) => r.guide.home));
+    const out: { id: string; name: string; open: boolean }[] = [];
+    for (const d of this.depots) {
+      if (d.kind !== "stand" || seen.has(d.place)) continue;
+      seen.add(d.place);
+      out.push({ id: d.id, name: d.name, open: homes.has(d.place) || this.career.data.discovered.includes(d.place) });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Put the bus at a bus stand, stopped and facing along the road. */
+  travelTo(depotId: string) {
+    const d = this.depots.find((q) => q.id === depotId && q.kind === "stand");
+    if (!d) return;
+    this.bus.place(d.x, d.z, d.h, d.y + 1);
+    this.rig.snap();
+    this.gpsTimer = 0;
+    this.cb.onToast(`Arrived at ${d.name}`);
+  }
+
+  /** Bus stand id for a place, if it has one. */
+  standOf(placeId: string): string | null {
+    return this.depots.find((d) => d.kind === "stand" && d.place === placeId)?.id ?? null;
+  }
+
+  /** Lead the GPS to a place; null clears it. */
+  setWaypoint(placeId: string | null) {
+    const p = placeId ? allPlaces().find((q) => q.id === placeId) : undefined;
+    this.waypoint = p ? { id: p.id, name: p.name, x: p.x, z: p.z } : null;
+    this.gpsTimer = 0;
+    this.updateGps();
+    this.cb.onToast(p ? `GPS set to ${p.name}` : "GPS cleared");
+  }
+
+  get waypointId(): string | null {
+    return this.waypoint?.id ?? null;
+  }
+
+  private updateGps() {
+    const stop = this.trip?.stop;
+    const target = this.waypoint ?? (stop ? { name: stop.name, x: stop.x, z: stop.z } : null);
+    const from = this.router.snap(this.bus.p[0], this.bus.p[2], 60);
+    const to = target && this.router.snap(target.x, target.z);
+    const route = from && to ? this.router.route(from, to) : null;
+    if (!target || !route) {
+      this.gps = null;
+      return;
+    }
+    this.gps = { name: target.name, km: route.length / 1000, pts: [{ x: this.bus.p[0], z: this.bus.p[2] }, ...this.router.polyline(route)] };
+    if (this.waypoint && Math.hypot(this.bus.p[0] - target.x, this.bus.p[2] - target.z) < 60) {
+      this.cb.onToast(`You have reached ${target.name}`);
+      this.waypoint = null;
+      this.gps = null;
+    }
   }
 
   startService(id: string) {
@@ -720,6 +799,11 @@ export class GhatGame {
         }
       }
     }
+    this.gpsTimer -= dt;
+    if (this.gpsTimer <= 0) {
+      this.gpsTimer = 1.5;
+      this.updateGps();
+    }
     this.career.touch();
   }
 
@@ -962,6 +1046,21 @@ export class GhatGame {
       const dz = (z - this.bus.p[2]) * ppm;
       return [cx + dx * cos - dz * sin, cy + dx * sin + dz * cos];
     };
+    const gps = this.gps;
+    if (gps && gps.pts.length > 1) {
+      ctx.lineJoin = ctx.lineCap = "round";
+      for (const [w, col] of [[6, "rgba(10,30,60,0.8)"], [3.5, "#3cc8ff"]] as const) {
+        ctx.beginPath();
+        gps.pts.forEach((q, k) => {
+          const [px, py] = toMini(q.x, q.z);
+          if (k) ctx.lineTo(px, py);
+          else ctx.moveTo(px, py);
+        });
+        ctx.lineWidth = w;
+        ctx.strokeStyle = col;
+        ctx.stroke();
+      }
+    }
     for (const p of this.pois) {
       const [px, py] = toMini(p.x, p.z);
       if (Math.hypot(px - size / 2, py - size / 2) < size / 2 - 8) drawPoi(ctx, px, py, p.kind, 0.85);
@@ -981,6 +1080,17 @@ export class GhatGame {
       drawTarget(ctx, px, py, this.time, 0.9);
     }
     ctx.restore();
+    if (gps) {
+      const label = `${gps.name} · ${gps.km.toFixed(1)} km`;
+      ctx.font = "700 13px 'Rajdhani', sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const w = ctx.measureText(label).width + 16;
+      ctx.fillStyle = "rgba(8,22,40,0.85)";
+      ctx.fillRect(size / 2 - w / 2, size - 26, w, 20);
+      ctx.fillStyle = "#9fe3ff";
+      ctx.fillText(label, size / 2, size - 15.5);
+    }
     // The bus arrow.
     ctx.save();
     ctx.translate(cx, cy);
@@ -1008,6 +1118,7 @@ export class GhatGame {
     this.terrainView?.dispose();
     this.roadView?.dispose();
     this.culverts?.dispose();
+    this.signs?.dispose();
     this.structures?.dispose();
     for (const k of this.kits) k.dispose();
     this.kits = [];

@@ -21,6 +21,8 @@ export interface RegionDef {
   /** Buildings per place id, nearest the centre first. */
   programs: Record<string, SiteKind[]>;
   services: ServiceDef[];
+  /** Guide signs from the connector's junction to `home`; `via` places are signed at the first junction, `beyond` is named without a distance. */
+  guide: { home: string; via: string[]; beyond?: string };
 }
 
 export const REGIONS: RegionDef[] = [VINCHURE];

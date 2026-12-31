@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { loadSettings, saveSettings, type Settings } from "../core/settings";
 import { GhatGame, type HudState } from "../game/GhatGame";
 import { filterCss, type PhotoFilter } from "../game/photo";
+import { REGIONS } from "../regions/registry";
+import { PLACES } from "../world/layout";
 import Hud from "./Hud";
 import MapScreen from "./MapScreen";
 import PauseMenu from "./PauseMenu";
@@ -11,6 +13,9 @@ import PhotoMode from "./PhotoMode";
 import StartScreen from "./StartScreen";
 
 type Screen = "start" | "drive" | "pause" | "map" | "photo";
+
+/** Each real region's home village can be the first stop of the day. */
+const START_AT = REGIONS.flatMap((r) => PLACES.filter((p) => p.id === r.guide.home));
 
 export default function GhatApp() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -26,6 +31,7 @@ export default function GhatApp() {
   const toastTimer = useRef<number | null>(null);
   const [filter, setFilter] = useState<PhotoFilter>("none");
   const [photoTime, setPhotoTime] = useState(15.6);
+  const [, setMapTick] = useState(0);
 
   const go = useCallback((s: Screen) => {
     const prev = screenRef.current;
@@ -96,8 +102,11 @@ export default function GhatApp() {
     gameRef.current?.applySettings(s);
   };
 
-  const start = () => {
-    gameRef.current?.start();
+  const start = (at?: string) => {
+    const g = gameRef.current;
+    g?.start();
+    const stand = at && g?.standOf(at);
+    if (g && stand) g.travelTo(stand);
     go("drive");
     canvasRef.current?.focus();
   };
@@ -117,7 +126,7 @@ export default function GhatApp() {
       )}
       {screen !== "start" && screen !== "photo" && !settings.showHud && toast && <div className="gx-toast">{toast}</div>}
       {settings.showFps && hud && <div className="gx-fps">{Math.round(hud.fps)} fps</div>}
-      {screen === "start" && <StartScreen progress={progress.p} label={progress.label} ready={ready} error={error} onStart={start} />}
+      {screen === "start" && <StartScreen progress={progress.p} label={progress.label} ready={ready} error={error} onStart={() => start()} startAt={START_AT.map((p) => ({ name: p.name, onStart: () => start(p.id) }))} />}
       {screen === "pause" && game && (
         <PauseMenu
           settings={{ ...settings, transmission: game.transmission }}
@@ -139,6 +148,12 @@ export default function GhatApp() {
           pois={game.pois}
           target={game.trip?.stop ?? null}
           discovered={game.career.data.discovered}
+          gps={game.gps}
+          waypoint={game.waypointId}
+          onWaypoint={(id) => {
+            game.setWaypoint(id);
+            setMapTick((t) => t + 1);
+          }}
           onClose={() => go("drive")}
         />
       )}

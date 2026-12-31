@@ -45,7 +45,7 @@ const TRAFFIC: { t: TrafficLevel; label: string }[] = [
   { t: "busy", label: "Busy" },
 ];
 
-const TABS = ["routes", "journal", "graphics", "audio", "driving", "controls"] as const;
+const TABS = ["routes", "travel", "journal", "graphics", "audio", "driving", "controls"] as const;
 type Tab = (typeof TABS)[number];
 
 function Routes({ game, onResume }: { game: GhatGame; onResume: () => void }) {
@@ -93,6 +93,36 @@ function Routes({ game, onResume }: { game: GhatGame; onResume: () => void }) {
               }}
             >
               {trip?.service.id === s.id ? "Running" : "Start"}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function Travel({ game, onResume }: { game: GhatGame; onResume: () => void }) {
+  const stops = game.travelStops();
+  return (
+    <>
+      <p className="gx-muted">Jump to the bus stand of any place you have discovered. New regions are open from the start.</p>
+      <ul className="gx-services">
+        {stops.map((s) => (
+          <li key={s.id} className="gx-card">
+            <div>
+              <b>{s.name}</b>
+              <span className="gx-muted">{s.open ? "Bus stand" : "Drive there first to unlock"}</span>
+            </div>
+            <button
+              type="button"
+              className="gx-btn primary"
+              disabled={!s.open}
+              onClick={() => {
+                game.travelTo(s.id);
+                onResume();
+              }}
+            >
+              Travel
             </button>
           </li>
         ))}
@@ -219,6 +249,7 @@ export default function PauseMenu({
         </nav>
         <section className="gx-tabbody">
           {tab === "routes" && <Routes game={game} onResume={onResume} />}
+          {tab === "travel" && <Travel game={game} onResume={onResume} />}
           {tab === "journal" && <Journal game={game} />}
           {tab === "graphics" && (
             <>

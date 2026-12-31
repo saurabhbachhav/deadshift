@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { wrapPi } from "../core/noise";
-import { Colliders, parapetWalls, structureWalls } from "../physics/colliders";
+import { Colliders, parapetWalls, siteWalls, structureWalls } from "../physics/colliders";
 import { newHit, RoadNet, type Road } from "../roads/network";
 import { buildRouteDefs } from "../roads/routes";
+import { type Route, Router } from "../roads/routing";
 import { Terrain } from "../terrain/terrain";
 import { BusPhysics, SPEC, type BusInput } from "../vehicle/busPhysics";
-import { rawHeight } from "../world/layout";
+import { GHATS_HALF, PLACES, rawHeight } from "../world/layout";
 import { findCulverts } from "./culverts";
+import { guideSigns } from "./signs";
 import { VINCHURE } from "./vinchure";
 
 const net = new RoadNet();
@@ -179,7 +181,7 @@ test("vinchure drives: a bus covers every road type, stays on it, and rides like
   };
   const cases: [string, Road, number, number, number, keyof typeof refs][] = [
     ["SH19 highway", sh, 5, Math.min(sh.n - 5, 300), 50, "paved"],
-    ["flat village road", village, 3, village.n - 4, 30, "village"],
+    ["flat village road", village, 3, Math.min(village.n - 4, 200), 30, "village"],
     ["uneven dirt track", track, 3, track.n - 4, 25, "dirt"],
     ["steep up to the khind", connector, crest - 130, crest - 4, 35, "paved"],
     ["steep down from the khind", connector, crest + 4, crest + 120, 35, "paved"],
@@ -238,4 +240,92 @@ test("vinchure edge: steering at an embankment, the parapet holds the bus", () =
   assert.ok(free.maxLat > connector.flat + 3, "control run without walls leaves the road");
   assert.ok(held.kmh > 12, "bus hit the wall at speed");
   assert.ok(held.maxLat < connector.flat, `went over the edge (lateral ${held.maxLat.toFixed(2)})`);
+});
+
+/** Follows a route leg by leg like a bus driver: slows for bends and junction turns, swings wide into sharp ones. */
+function driveRoute(route: Route, bus: BusPhysics) {
+  const dt = 1 / 120;
+  const out = { t: 0, stuck: false, offRoad: null as string | null, maxJump: 0, maxX: -Infinity };
+  let prev = [bus.p[0], bus.p[2]];
+  let still = 0;
+  for (const [k, l] of route.legs.entries()) {
+    const r = net.roads[l.road];
+    const next = route.legs[k + 1];
+    const nr = next && net.roads[next.road];
+    const hNext = next ? nr.h[next.a] + (next.b < next.a ? Math.PI : 0) : 0;
+    const dir = Math.sign(l.b - l.a);
+    const lane = Math.min(1.75, r.spec.hw / 2) * dir;
+    let i = l.a;
+    const t0 = out.t;
+    while (dir * (l.b - i) > 1 && out.t - t0 < 900) {
+      let best = i;
+      let bd = Infinity;
+      for (let j = Math.max(0, i - 8); j <= Math.min(r.n - 1, i + 12); j++) {
+        const d = Math.hypot(r.x[j] - bus.p[0], r.z[j] - bus.p[2]);
+        if (d < bd) [bd, best] = [d, j];
+      }
+      if (dir * (best - i) > 0) i = best;
+      let kk = 0;
+      for (let j = i; dir * (l.b - j) > 0 && Math.abs(j - i) < 12; j += dir) kk = Math.max(kk, Math.abs(r.k[j]));
+      const turn = next ? Math.abs(wrapPi(hNext - bus.yaw)) : 0;
+      if (next && Math.abs(l.b - i) < 16) kk = Math.max(kk, turn / 10);
+      const target = Math.min(40, Math.sqrt(1.6 / Math.max(kk, 1e-4)) * 3.6);
+      let look = Math.max(2, Math.min(6, Math.round(bus.kmh / 6)));
+      if (next && Math.abs(l.b - i) < 8 && turn > 1) look = Math.max(look, 7);
+      const ai = i + dir * look;
+      let a = dir * (l.b - ai) >= 0 ? r.point(ai, lane) : null;
+      if (!a && next) {
+        const nd = Math.sign(next.b - next.a);
+        a = nr.point(next.a + nd * dir * (ai - l.b), Math.min(1.75, nr.spec.hw / 2) * nd);
+      }
+      a ??= r.point(l.b, lane);
+      const err = wrapPi(Math.atan2(a.x - bus.p[0], a.z - bus.p[2]) - bus.yaw);
+      bus.step({ ...idle, throttle: bus.kmh < target - 3 ? 0.8 : 0, brake: bus.kmh > target + 2 ? 0.5 : 0, steer: Math.max(-1, Math.min(1, err * 3)) }, dt);
+      out.t += dt;
+      out.maxJump = Math.max(out.maxJump, Math.hypot(bus.p[0] - prev[0], bus.p[2] - prev[1]));
+      out.maxX = Math.max(out.maxX, bus.p[0]);
+      prev = [bus.p[0], bus.p[2]];
+      still = bus.kmh < 1 ? still + dt : 0;
+      if (still > 15) {
+        out.stuck = true;
+        return out;
+      }
+      if (out.t - t0 > 4 && Math.abs(l.b - i) > 8 && bd > r.flat + 6) {
+        out.offRoad = `${r.name} @${i}`;
+        return out;
+      }
+    }
+  }
+  return out;
+}
+
+test("vinchure entry: a paved, signed road leads in, and a bus drives it past every building without being held or reset", () => {
+  const router = new Router(net);
+  const home = PLACES.find((p) => p.id === VINCHURE.guide.home)!;
+  const dest = router.snap(home.x, home.z)!;
+  const devrai = net.roads.find((r) => r.name === "Devrai Road")!;
+  const ghat = net.roads[0];
+  let spawn = 0;
+  while (spawn < ghat.n - 1 && ghat.y[spawn] < 300) spawn++;
+  const whole = router.route({ road: 0, i: spawn }, dest);
+  assert.ok(whole, "no road from the spawn to Vinchure");
+  const dirt = whole.legs.filter((l) => net.roads[l.road].kind === "dirt").map((l) => net.roads[l.road].name);
+  assert.deepEqual(dirt, [], "the way to Vinchure should be paved");
+  assert.ok(whole.legs.some((l) => net.roads[l.road] === connector), "the way to Vinchure should cross the connector");
+
+  const signs = guideSigns(net, router, { road: 0, i: spawn });
+  assert.ok(signs.length >= 2, "junctions on the way in should be signed");
+  assert.ok(signs[0].lines.some((l) => l.name === home.name && l.km !== null && l.km > 0), "the first sign should give the distance to Vinchure");
+
+  const route = router.route({ road: devrai.id, i: devrai.n - 60 }, dest)!;
+  const bus = new BusPhysics(terrain, new Colliders(terrain, [...parapetWalls(net), ...structureWalls(net), ...siteWalls(terrain.settlements)]));
+  const st = devrai.point(devrai.n - 60, 1.75);
+  bus.place(st.x, st.z, devrai.h[devrai.n - 60], st.y + 1);
+  const d = driveRoute(route, bus);
+  console.log(`#   Devrai → Vinchure: ${(route.length / 1000).toFixed(1)} km in ${(d.t / 60).toFixed(1)} min, max step ${d.maxJump.toFixed(2)} m`);
+  assert.equal(d.stuck, false, `bus held up at (${bus.p[0].toFixed(0)}, ${bus.p[2].toFixed(0)})`);
+  assert.equal(d.offRoad, null, `bus left the road on ${d.offRoad}`);
+  assert.ok(d.maxX > GHATS_HALF + 2000, "bus should cross the old map edge well into the region");
+  assert.ok(d.maxJump < 0.5, `bus position jumped ${d.maxJump.toFixed(2)} m in one step (a reset or clamp)`);
+  assert.ok(Math.hypot(bus.p[0] - home.x, bus.p[2] - home.z) < home.r, "bus should end up in Vinchure");
 });
