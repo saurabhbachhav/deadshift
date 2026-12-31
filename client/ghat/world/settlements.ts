@@ -69,6 +69,8 @@ const WAYSIDE: { road: string; at: number; kind: SiteKind }[] = [
 const hit = newHit();
 /** Most the land may fall across a plot; the terrain levels a pad under each building. */
 const MAX_FALL = 4;
+/** Buildings keep this far from road junctions so a turning bus's swept corner stays clear. */
+const JUNCTION_CLEAR = 18;
 /** Width of the cut/fill blend around a pad. */
 export const PAD_BLEND = 7;
 
@@ -93,8 +95,15 @@ export class Settlements {
   /** How strongly the last pad() call levelled the land (0..1). */
   padWeight = 0;
   private static CELL = 64;
+  private junctions: { x: number; z: number }[] = [];
 
   constructor(private net: RoadNet, private ground: SiteGround) {
+    for (const r of net.roads) {
+      for (const e of [0, r.n - 1]) {
+        const j = net.nearest(r.x[e], r.z[e], 20, hit, r.id);
+        if (j && j.road.id !== r.id) this.junctions.push({ x: r.x[e], z: r.z[e] });
+      }
+    }
     for (const p of PLACES) {
       const program = regionProgram(p.id) ?? PROGRAM[p.kind];
       if (program) this.settle(p, program);
@@ -177,6 +186,7 @@ export class Settlements {
     let lo = Infinity;
     let hi = -Infinity;
     for (const [cx, cz] of corners) {
+      if (this.junctions.some((j) => Math.hypot(j.x - cx, j.z - cz) < JUNCTION_CLEAR)) return false;
       const near = this.net.nearest(cx, cz, 30, hit);
       if (near && near.dist < near.road.flat + 0.8) return false;
       const river = riverAt(cx, cz);
