@@ -709,18 +709,32 @@ export class GhatGame {
       void download(shot, `ghat-express-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`).then(c.resolve);
     }
 
+    let dirtWheels = 0;
+    let roadSurface: "asphalt" | "dirt" | "grass" | "rock" = "asphalt";
+    for (const w of bus.wheels) {
+      if (!w.contact) continue;
+      if (w.surface === "dirt" || w.surface === "grass") dirtWheels++;
+      if (w.surface === "dirt" || w.surface === "grass" || w.surface === "rock") roadSurface = w.surface;
+    }
+    if (dirtWheels >= 2) roadSurface = "dirt";
     this.audio?.update({
       dt,
       rpm: bus.rpm,
       load: bus.load,
+      throttle: bus.throttle,
+      gear: bus.gear,
       speed: bus.speed,
       slip: bus.slip,
       scrape: bus.scrape,
       brake: bus.braking,
       reversing: bus.reversing,
+      engineBrake: bus.engineBrake,
       rain: this.atmosphere.rain,
+      wet: this.atmosphere.wet,
       day: 1 - this.atmosphere.night,
       paused: this.paused || !this.started,
+      interior: this.rig.mode === "driver",
+      surface: roadSurface,
     });
     if (this.audio) this.audio.updateWorld(this.ambientState(dt));
 

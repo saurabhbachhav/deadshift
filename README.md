@@ -26,7 +26,7 @@ Open [http://localhost:3000](http://localhost:3000) for the **Game Store**, then
 |-------|------|
 | `/` | Game Store launcher |
 | `/deadshift` | Deadshift — co-op office zombie FPS (1–6 players, WebSocket rooms) |
-| `/bus` | Ghat Express — open-world MSRTC bus drive through the Western Ghats in monsoon (client-only, no server) |
+| `/bus` | Ghat Express — open-world MSRTC bus drive through the Western Ghats in monsoon (client-only, no server). **MSRTC Lal Pari–inspired procedural diesel audio** — see `client/ghat/ENGINE-AUDIO.md`. |
 
 ### Ghat Express controls
 

@@ -128,6 +128,8 @@ export class BusPhysics {
   handbrake = false;
   /** Engine load 0..1 for sound and fuel. */
   load = 0;
+  /** Compression braking — no throttle, wheels still driving the crank. */
+  engineBrake = false;
   speed = 0;
   /** Lateral g for camera/sound; slip 0..1 for tyre squeal. */
   slip = 0;
@@ -294,11 +296,11 @@ export class BusPhysics {
     else rpm = Math.max(coupled, 480);
     this.rpm += (rpm - this.rpm) * Math.min(1, dt * 12);
     this.shiftTimer = Math.max(0, this.shiftTimer - dt);
+    const resist = m * G * (fwd[1] + 0.012) + 0.5 * 1.2 * SPEC.dragArea * vLong * vLong;
 
     if (this.mode === "auto" && this.gear >= 1 && this.shiftTimer === 0) {
       // A load-aware box: it only upshifts into a gear that can still pull the grade,
       // and drops a gear when the engine is lugging.
-      const resist = m * G * (fwd[1] + 0.012) + 0.5 * 1.2 * SPEC.dragArea * vLong * vLong;
       const pull = (gear: number, rpmAt: number) =>
         (Math.max(throttle, 0.35) * this.torqueAt(rpmAt) * SPEC.gears[gear - 1] * SPEC.finalDrive * SPEC.efficiency) / SPEC.wheelRadius;
       const up = throttle > 0.7 ? 2500 : 2000;
@@ -309,19 +311,44 @@ export class BusPhysics {
           this.shiftTimer = 0.45;
           ev.shift = 1;
         }
-      } else if (this.gear > 1 && (coupled < 950 || (throttle > 0.5 && coupled < 1300 && pull(this.gear, coupled) < resist))) {
+      } else if (
+        this.gear > 1 &&
+        (coupled < 950 ||
+          (throttle > 0.5 && coupled < 1300 && pull(this.gear, coupled) < resist) ||
+          (fwd[1] > 0.115 && throttle > 0.35 && pull(this.gear, coupled) < resist * 1.1))
+      ) {
         this.gear--;
         this.shiftTimer = 0.35;
         ev.shift = -1;
       }
     }
     if (kmh > (this.gear === -1 ? SPEC.reverseKmh : SPEC.governorKmh)) throttle = 0;
+    const pullNow =
+    ratio !== 0 && this.gear >= 1
+      ? (Math.max(throttle, 0.2) * this.torqueAt(this.rpm) * SPEC.gears[this.gear - 1] * SPEC.finalDrive * SPEC.efficiency) / SPEC.wheelRadius
+      : 0;
     let engineT = throttle * this.torqueAt(this.rpm) * (0.55 + 0.45 * this.engineHealth);
     if (throttle < 0.05 && ratio !== 0 && coupled > SPEC.idleRpm) engineT = -(45 + 0.08 * this.rpm);
-    if (this.shiftTimer > 0.1) engineT = 0;
+    if (this.shiftTimer > 0) {
+      const blend = clamp((this.shiftTimer - 0.06) / 0.38, 0, 1);
+      engineT *= blend * blend;
+    }
     if (this.rpm > SPEC.redRpm + 150) engineT = Math.min(engineT, 0);
     const wheelTorque = engineT * ratio * SPEC.finalDrive * SPEC.efficiency;
-    this.load = clamp(throttle * (this.rpm / SPEC.redRpm) + (engineT < 0 ? 0.1 : 0), 0, 1);
+    this.engineBrake = throttle < 0.05 && ratio !== 0 && coupled > SPEC.idleRpm + 160 && vLong > 0.6;
+    const grade = Math.max(0, fwd[1]);
+    const lug = throttle > 0.35 && pullNow < resist ? clamp((resist - pullNow) / Math.max(resist, 1), 0, 0.35) : 0;
+    const clutchSlip = ratio !== 0 && coupled < SPEC.launchRpm && throttle > 0.15 ? throttle * 0.22 : 0;
+    this.load = clamp(
+      throttle * 0.38 * (this.rpm / SPEC.redRpm) +
+        (throttle > 0.15 ? throttle * 0.2 : 0) +
+        grade * throttle * 5.5 +
+        lug +
+        clutchSlip +
+        (engineT < 0 ? 0.14 + (this.rpm / SPEC.redRpm) * 0.32 : 0),
+      0,
+      1,
+    );
 
     // ---- Steering, speed-sensitive so keyboard steering stays sane on the highway.
     const maxA = lerp(0.6, 0.13, clamp(kmh / 75, 0, 1));
@@ -366,7 +393,8 @@ export class BusPhysics {
       wh.d = Math.max(SPEC.bumpStop * 0.5, t - SPEC.wheelRadius);
       const x = SPEC.restLength - wh.d;
       comp[idx] = x;
-      let N = kSpring * x + cDamp * ((wh.prevD - wh.d) / dt);
+      const dampMul = g.surface === "dirt" ? 1.2 : 1.08;
+      let N = kSpring * x + cDamp * dampMul * ((wh.prevD - wh.d) / dt);
       if (wh.d < SPEC.bumpStop) N += kSpring * 12 * (SPEC.bumpStop - wh.d);
       N = Math.max(0, N);
       wh.load = N;
