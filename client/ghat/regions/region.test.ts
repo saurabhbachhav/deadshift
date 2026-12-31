@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { wrapPi } from "../core/noise";
 import { Colliders, parapetWalls, siteWalls, structureWalls } from "../physics/colliders";
-import { newHit, RoadNet, type Road } from "../roads/network";
+import { newHit, resample, RoadNet, type Road } from "../roads/network";
 import { buildRouteDefs } from "../roads/routes";
 import { type Route, Router } from "../roads/routing";
+import { curveRows, MAX_SHIFT, nearestOn, smoothRoads } from "../roads/smooth";
 import { Terrain } from "../terrain/terrain";
 import { BusPhysics, SPEC, type BusInput } from "../vehicle/busPhysics";
 import { GHATS_HALF, PLACES, rawHeight } from "../world/layout";
@@ -110,6 +111,53 @@ test("vinchure roads: real widths, grade caps, bus-sized bends, walls on embankm
   assert.ok(connector.spec.hw * 2 >= 6, "connector is a two-lane ghat road");
   assert.ok(minRadius(connector) >= 15 && minRadius(connector) < 25, `connector has one tight bend (R ${minRadius(connector).toFixed(1)})`);
   assert.ok(connector.struct.every((s) => s === 0), "connector climbs over the khind (no tunnel or bridge)");
+});
+
+test("road curves: mapped corners are rounded without moving the route or its junctions", () => {
+  const raw = data.roads.map((r) => Array.from({ length: r.pts.length / 2 }, (_, i) => ({ x: r.pts[2 * i], z: r.pts[2 * i + 1] })));
+  const smooth = smoothRoads(raw);
+  /** Vertices where a 4 m line turns by more than 8°, which reads as a corner. */
+  const corners = (p: { x: number; z: number }[]) => {
+    let n = 0;
+    for (let i = 1; i < p.length - 1; i++) {
+      const turn = wrapPi(Math.atan2(p[i + 1].x - p[i].x, p[i + 1].z - p[i].z) - Math.atan2(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z));
+      if (Math.abs(turn) > (8 * Math.PI) / 180) n++;
+    }
+    return n;
+  };
+  let before = 0;
+  let after = 0;
+  let junctions = 0;
+  for (const [k, line] of smooth.entries()) {
+    before += corners(resample(raw[k], 4));
+    after += corners(line);
+    // A junction end follows the road it joins, so it may move a little further than the rest.
+    for (const [i, p] of line.entries()) {
+      const slack = i === 0 || i === line.length - 1 ? 1.5 : 0;
+      assert.ok(nearestOn(raw[k], p).d <= MAX_SHIFT + slack + 0.01, `${data.roads[k].name} moved off its mapped line`);
+    }
+    for (const [p, q] of [[line[0], raw[k][0]], [line[line.length - 1], raw[k][raw[k].length - 1]]]) {
+      const j = raw.slice(0, k).findIndex((l) => nearestOn(l, q).d <= 1.5);
+      if (j < 0) assert.ok(Math.hypot(p.x - q.x, p.z - q.z) <= MAX_SHIFT, `${data.roads[k].name} dead end moved`);
+      else {
+        junctions++;
+        assert.ok(nearestOn(smooth[j], p).d < 0.01, `${data.roads[k].name} came apart at its junction`);
+      }
+    }
+  }
+  assert.ok(junctions > 10, `junctions ${junctions}`);
+  assert.ok(after < before / 4, `corners ${before} -> ${after}`);
+  // The drawn ribbon: rows never turn sharply, and stay at the height the wheels feel.
+  for (const r of net.roads) {
+    for (let i = 0; i < r.n - 1; i++) {
+      const rows = curveRows(r, i);
+      for (const [n, row] of rows.entries()) {
+        const next = n + 1 < rows.length ? rows[n + 1].h : r.h[i + 1];
+        assert.ok(Math.abs(wrapPi(next - row.h)) < (8 * Math.PI) / 180, `${r.name} faceted at ${i}`);
+        assert.ok(Math.abs(row.y - (r.y[i] + ((r.y[i + 1] - r.y[i]) * n) / rows.length)) < 1e-9, `${r.name} mesh height at ${i}`);
+      }
+    }
+  }
 });
 
 interface Drive {
