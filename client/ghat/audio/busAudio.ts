@@ -3,6 +3,7 @@
 import { clamp } from "../core/noise";
 import { SPEC } from "../vehicle/busPhysics";
 import { AmbientAudio, type AmbientState } from "./ambient";
+import { LOOP_RPMS, loopWeights, renderDieselLoop } from "./dieselLoops";
 
 export interface Volumes { master: number; engine: number; music: number }
 
@@ -13,45 +14,73 @@ export function fireHz(rpm: number): number {
   return (rpm / 60) * 3;
 }
 
-/** Normalised layer gains 0..1 for regression tests (no Web Audio required). */
+/** Input-shaft teeth and whine level per gear: loud in the crawler and reverse, nearly silent in direct-drive third. */
+const GEAR_WHINE: Record<number, { teeth: number; level: number }> = {
+  [-1]: { teeth: 25, level: 1 },
+  1: { teeth: 21, level: 0.85 },
+  2: { teeth: 26, level: 0.45 },
+  3: { teeth: 31, level: 0.12 },
+};
+
+export interface EngineMix {
+  /** 0 coasting or idling, 1 pulling hard: crossfades the two loop sets. */
+  pull: number;
+  level: number;
+  cutoffHz: number;
+  fan: number;
+  gearWhine: number;
+  gearWhineHz: number;
+  brakeRumble: number;
+}
+
+/** Engine mix from the bus's state (no Web Audio required). */
 export function msrtcMixLevels(s: {
   rpm: number;
   throttle: number;
   load: number;
   engineBrake: boolean;
   speed: number;
-}): { idle: number; mid: number; roar: number; fan: number; exhaust: number; brakeRumble: number } {
-  const t = clamp((s.rpm - SPEC.idleRpm) / (SPEC.redRpm - SPEC.idleRpm), 0, 1);
-  const idle = clamp(1 - t * 2.2, 0, 1) * (0.45 + s.throttle * 0.2);
-  const mid = clamp(1 - Math.abs(t - 0.45) * 2.8, 0, 1) * (0.35 + s.load * 0.45);
-  const roar = clamp((t - 0.35) / 0.65, 0, 1) * (0.25 + s.load * 0.75);
-  const fan = clamp(s.load * 0.7 + (s.rpm > 1900 ? 0.2 : 0), 0, 1);
-  const exhaust = clamp(0.25 + s.throttle * 0.35 + (s.rpm < 900 ? 0.25 : 0), 0, 1);
-  const brakeRumble = s.engineBrake ? clamp(0.35 + (s.rpm / SPEC.redRpm) * 0.55, 0, 1) : 0;
-  return { idle, mid, roar, fan, exhaust, brakeRumble };
+  gear: number;
+}): EngineMix {
+  const revs = clamp((s.rpm - SPEC.idleRpm) / (SPEC.redRpm - SPEC.idleRpm), 0, 1);
+  // Physics also reports load while compression braking, which must not sound like pulling.
+  const pull = s.throttle > 0.02 ? clamp(s.throttle * 0.35 + s.load * 0.75, 0, 1) : 0;
+  const whine = GEAR_WHINE[s.gear];
+  const rolling = clamp(Math.abs(s.speed) / 2.5, 0, 1);
+  return {
+    pull,
+    level: 0.64 + revs * 0.3 + pull * 0.7,
+    cutoffHz: 2600 + revs * 700 + pull * 1200,
+    fan: revs * revs * (0.6 + pull * 0.4),
+    gearWhine: whine ? whine.level * rolling * (0.35 + Math.max(pull, s.engineBrake ? 0.6 : 0) * 0.65) : 0,
+    gearWhineHz: (s.rpm / 60) * (whine?.teeth ?? 21),
+    brakeRumble: s.engineBrake ? clamp(0.35 + (s.rpm / SPEC.redRpm) * 0.55, 0, 1) : 0,
+  };
 }
 
 // Bhupali-style major pentatonic on D: Sa Re Ga Pa Dha.
 const SA = 293.66;
 const SCALE = [0, 2, 4, 7, 9];
 
+const HORN_LEVEL = 0.62;
+
+interface DieselLoop {
+  rpmIndex: number;
+  isPulling: boolean;
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+}
+
 interface DieselLayers {
-  idle: OscillatorNode;
-  idleG: GainNode;
-  blockA: OscillatorNode;
-  blockB: OscillatorNode;
-  blockG: GainNode;
-  blockF: BiquadFilterNode;
-  clatterF: BiquadFilterNode;
-  clatterG: GainNode;
-  exhaustF: BiquadFilterNode;
-  exhaustG: GainNode;
-  fan: OscillatorNode;
+  loops: DieselLoop[];
+  toneF: BiquadFilterNode;
+  out: GainNode;
+  fanF: BiquadFilterNode;
   fanG: GainNode;
+  whine: OscillatorNode;
+  whineG: GainNode;
   brakeF: BiquadFilterNode;
   brakeG: GainNode;
-  masterF: BiquadFilterNode;
-  out: GainNode;
 }
 
 export class BusAudio {
@@ -71,7 +100,7 @@ export class BusAudio {
   private roadAsphalt: { g: GainNode; f: BiquadFilterNode };
   private roadDirt: { g: GainNode; f: BiquadFilterNode };
   private scrape: GainNode;
-  private horn: { gains: GainNode; oscs: OscillatorNode[]; lfo: OscillatorNode } | null = null;
+  private horn: { gains: GainNode; oscs: OscillatorNode[]; breath: AudioBufferSourceNode } | null = null;
   private musicOn = true;
   private musicVol = 0.6;
   private musicTimer: number | null = null;
@@ -83,7 +112,8 @@ export class BusAudio {
   private rainAmt = 0;
   private lastBrake = false;
   private brakeHeld = 0;
-  private brakeApply = 0;
+  private shiftDip = 0;
+  private idleClock = 0;
   private beepT = 0;
   private cabMix = 0.5;
   private stopped = false;
@@ -117,68 +147,60 @@ export class BusAudio {
     this.reverb.buffer = ir;
     this.reverb.connect(this.gain(0.55, this.musicBus));
 
-  // --- Lal Pari inline‑6: deep idle, mechanical clatter, load roar, minimal turbo (fan instead).
-    const masterF = ctx.createBiquadFilter();
-    masterF.type = "lowpass";
-    masterF.Q.value = 0.7;
-    const shaper = ctx.createWaveShaper();
-    shaper.curve = softClip(3.2);
-    masterF.connect(shaper);
-    const out = this.gain(0, this.sfx);
+    // Lal Pari inline‑6: combustion loops → tone filter → gentle saturation → level → cab and exterior mixes.
     const cabLP = ctx.createBiquadFilter();
     cabLP.type = "lowpass";
-    cabLP.frequency.value = 2100;
-    cabLP.connect(this.cabBus);
+    cabLP.frequency.value = 1500;
+    const cabBoom = ctx.createBiquadFilter();
+    cabBoom.type = "peaking";
+    cabBoom.frequency.value = 125;
+    cabBoom.Q.value = 0.9;
+    cabBoom.gain.value = 3.5;
+    cabLP.connect(cabBoom).connect(this.cabBus);
     const extHP = ctx.createBiquadFilter();
     extHP.type = "highpass";
-    extHP.frequency.value = 48;
-    shaper.connect(cabLP);
-    shaper.connect(extHP).connect(this.extBus);
+    extHP.frequency.value = 45;
+    extHP.connect(this.extBus);
+    const out = this.gain(0, cabLP);
+    out.connect(extHP);
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = softClip(1.4);
     shaper.connect(out);
+    const toneF = ctx.createBiquadFilter();
+    toneF.type = "lowpass";
+    toneF.Q.value = 0.5;
+    toneF.connect(shaper);
 
-    const idle = this.osc("triangle", 28, shaper, 0.55);
-    const idleG = this.gain(0.2, shaper);
-    idle.connect(idleG);
+    const loops: DieselLoop[] = [];
+    for (const [rpmIndex, rpm] of LOOP_RPMS.entries()) {
+      for (const isPulling of [false, true]) {
+        const samples = renderDieselLoop(ctx.sampleRate, rpm, isPulling);
+        const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+        buffer.copyToChannel(samples, 0);
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.loop = true;
+        // Every loop must turn at the same crank speed from the first sample, or crossfades drift out of phase.
+        source.playbackRate.value = SPEC.idleRpm / rpm;
+        const gain = this.gain(0, toneF);
+        source.connect(gain);
+        source.start();
+        loops.push({ rpmIndex, isPulling, source, gain });
+      }
+    }
 
-    const blockA = this.osc("sawtooth", 32, shaper, 0.38);
-    const blockB = this.osc("sawtooth", 32.4, shaper, 0.32);
-    const blockF = ctx.createBiquadFilter();
-    blockF.type = "lowpass";
-    blockF.Q.value = 1.2;
-    const blockG = this.gain(0.15, blockF);
-    blockA.connect(blockG);
-    blockB.connect(blockG);
-    blockF.connect(shaper);
+    const fanF = this.noiseChain("bandpass", 320, 0.7);
+    const fanG = this.gain(0, out);
+    fanF.connect(fanG);
 
-    const clatterF = ctx.createBiquadFilter();
-    clatterF.type = "bandpass";
-    clatterF.Q.value = 2.1;
-    this.loopNoise(clatterF);
-    const clatterG = this.gain(0, shaper);
-    clatterF.connect(clatterG);
+    const whineG = this.gain(0, out);
+    const whine = this.osc("triangle", 220, whineG, 1);
 
-    const exhaustF = ctx.createBiquadFilter();
-    exhaustF.type = "bandpass";
-    exhaustF.Q.value = 0.9;
-    this.loopNoise(exhaustF);
-    const exhaustG = this.gain(0, shaper);
-    exhaustF.connect(exhaustG);
-
-    const fan = this.osc("sine", 220, shaper, 1);
-    const fanG = this.gain(0, shaper);
-    fan.connect(fanG);
-
-    const brakeF = ctx.createBiquadFilter();
-    brakeF.type = "bandpass";
-    brakeF.frequency.value = 140;
-    brakeF.Q.value = 0.65;
-    this.loopNoise(brakeF);
-    const brakeG = this.gain(0, shaper);
+    const brakeF = this.noiseChain("bandpass", 140, 0.65);
+    const brakeG = this.gain(0, out);
     brakeF.connect(brakeG);
 
-    this.diesel = {
-      idle, idleG, blockA, blockB, blockG, blockF, clatterF, clatterG, exhaustF, exhaustG, fan, fanG, brakeF, brakeG, masterF, out,
-    };
+    this.diesel = { loops, toneF, out, fanF, fanG, whine, whineG, brakeF, brakeG };
 
     this.wind = { f: this.noiseChain("bandpass", 500, 0.6), g: this.gain(0, this.amb) };
     this.wind.f.connect(this.wind.g);
@@ -278,40 +300,38 @@ export class BusAudio {
     const t = this.ctx.currentTime;
     const tc = 0.055;
     const live = o.paused ? 0 : 1;
-    const mix = msrtcMixLevels({
-      rpm: o.rpm,
-      throttle: o.throttle,
-      load: o.load,
-      engineBrake: o.engineBrake,
-      speed: o.speed,
-    });
-    const fire = fireHz(o.rpm);
-    const hzIdle = 22 + fire * 0.35;
+    const mix = msrtcMixLevels(o);
     const L = this.diesel;
 
-    L.idle.frequency.setTargetAtTime(hzIdle, t, tc);
-    L.idleG.gain.setTargetAtTime(mix.idle * (0.55 + o.throttle * 0.25), t, tc);
-    L.blockA.frequency.setTargetAtTime(fire, t, tc);
-    L.blockB.frequency.setTargetAtTime(fire * 1.007, t, tc);
-    L.blockG.gain.setTargetAtTime(mix.mid * 0.45 + mix.roar * 0.35, t, tc);
-    L.blockF.frequency.setTargetAtTime(180 + o.rpm * 0.45 + o.load * 600, t, tc);
-    L.masterF.frequency.setTargetAtTime(260 + o.rpm * 0.38 + mix.roar * 1200, t, tc);
-    L.out.gain.setTargetAtTime(live * (0.14 + mix.mid * 0.12 + mix.roar * 0.22 + o.load * 0.14), t, tc);
+    // The governor hunts slightly at idle, so the note never sits still.
+    this.idleClock += o.dt;
+    const idleness = clamp(1 - (o.rpm - SPEC.idleRpm) / 350, 0, 1);
+    const hunt = Math.sin(this.idleClock * 4.1) * 0.009 + Math.sin(this.idleClock * 11.3) * 0.006;
+    const rpm = o.rpm * (1 + idleness * hunt);
 
-    L.clatterF.frequency.setTargetAtTime(90 + fire * 2.8, t, tc);
-    L.clatterG.gain.setTargetAtTime(0.03 + mix.mid * 0.09 + o.throttle * 0.06, t, tc);
-    L.exhaustF.frequency.setTargetAtTime(Math.max(40, fire * 0.85), t, tc);
-    L.exhaustG.gain.setTargetAtTime(mix.exhaust * 0.14 * (0.6 + o.load * 0.5), t, tc);
+    const weights = loopWeights(rpm);
+    const pullingGain = Math.sin((mix.pull * Math.PI) / 2);
+    const coastingGain = Math.cos((mix.pull * Math.PI) / 2);
+    for (const { rpmIndex, isPulling, source, gain } of L.loops) {
+      source.playbackRate.setTargetAtTime(rpm / LOOP_RPMS[rpmIndex], t, tc);
+      gain.gain.setTargetAtTime(weights[rpmIndex] * (isPulling ? pullingGain : coastingGain), t, tc);
+    }
+    L.toneF.frequency.setTargetAtTime(mix.cutoffHz, t, tc);
+    this.shiftDip = Math.max(0, this.shiftDip - o.dt);
+    const isShifting = this.shiftDip > 0;
+    L.out.gain.setTargetAtTime(live * mix.level * (isShifting ? 0.35 : 1), t, isShifting ? 0.03 : 0.07);
 
-    L.fan.frequency.setTargetAtTime(160 + o.rpm * 0.12 + o.load * 220, t, 0.12);
-    L.fanG.gain.setTargetAtTime(live * mix.fan * 0.05, t, 0.15);
-    L.brakeG.gain.setTargetAtTime(live * mix.brakeRumble * 0.16, t, 0.08);
-    L.brakeF.frequency.setTargetAtTime(110 + fire * 1.4, t, tc);
+    L.fanF.frequency.setTargetAtTime(150 + rpm * 0.16, t, 0.12);
+    L.fanG.gain.setTargetAtTime(mix.fan * 0.16, t, 0.15);
+    L.whine.frequency.setTargetAtTime(mix.gearWhineHz, t, tc);
+    L.whineG.gain.setTargetAtTime(mix.gearWhine * 0.022, t, 0.1);
+    L.brakeF.frequency.setTargetAtTime(90 + fireHz(rpm) * 1.2, t, tc);
+    L.brakeG.gain.setTargetAtTime(mix.brakeRumble * 0.2, t, 0.08);
 
-    const cabWant = o.interior ? 0.92 : 0.42;
+    const cabWant = o.interior ? 0.92 : 0.2;
     this.cabMix += (cabWant - this.cabMix) * Math.min(1, o.dt * 5);
     this.cabBus.gain.setTargetAtTime(this.cabMix * live, t, 0.08);
-    this.extBus.gain.setTargetAtTime((0.35 + (1 - this.cabMix) * 0.65) * live, t, 0.08);
+    this.extBus.gain.setTargetAtTime((0.3 + (1 - this.cabMix) * 0.7) * live, t, 0.08);
 
     const sp = Math.abs(o.speed);
     const wet = clamp(o.wet + o.rain * 0.6, 0, 1);
@@ -328,16 +348,11 @@ export class BusAudio {
     this.wind.f.frequency.setTargetAtTime(300 + sp * 22, t, 0.3);
 
     if (o.brake) {
+      if (!this.lastBrake && !o.paused) this.brakeApplyHiss();
       this.brakeHeld += o.dt;
-      this.brakeApply = Math.min(1, this.brakeApply + o.dt * 2.5);
     } else {
-      if (this.lastBrake && this.brakeHeld > 0.45 && !o.paused) this.hiss();
+      if (this.lastBrake && this.brakeHeld > 0.25 && !o.paused) this.hiss(clamp(this.brakeHeld / 1.5, 0.35, 1));
       this.brakeHeld = 0;
-      this.brakeApply = Math.max(0, this.brakeApply - o.dt * 3);
-    }
-    if (this.brakeApply > 0.25 && !o.paused) {
-      const pk = 0.02 + this.brakeApply * 0.04;
-      this.diesel.clatterG.gain.setTargetAtTime(pk + mix.mid * 0.05, t, 0.04);
     }
     this.lastBrake = o.brake;
 
@@ -374,20 +389,22 @@ export class BusAudio {
     return f;
   }
 
-  hiss() {
-    const f = this.burst(0.65, "highpass", 1800, 0.55, 0.16);
-    f.frequency.exponentialRampToValueAtTime(5200, this.ctx.currentTime + 0.5);
-    this.burst(0.35, "bandpass", 420, 1.2, 0.08, this.cabBus);
+  /** Air entering the brake chambers: short and muffled. */
+  private brakeApplyHiss() {
+    this.burst(0.16, "bandpass", 1500, 0.8, 0.3);
+  }
+
+  /** Brake release: the relay valve pops, then the chambers dump their air. */
+  private hiss(strength: number) {
+    this.burst(0.05, "bandpass", 480, 1, 0.7 * strength);
+    const f = this.burst(0.5 + strength * 0.7, "bandpass", 4200, 0.45, 0.75 * strength);
+    f.frequency.exponentialRampToValueAtTime(2100, this.ctx.currentTime + 0.35 + strength * 0.4);
   }
 
   shift(up: boolean) {
-    const t = this.ctx.currentTime;
-    this.diesel.out.gain.cancelScheduledValues(t);
-    this.diesel.out.gain.setTargetAtTime(0.05, t, 0.025);
-    this.diesel.out.gain.setTargetAtTime(0.18, t + 0.12, 0.08);
-    this.burst(0.14, "bandpass", 95, 2.2, 0.32, this.cabBus);
-    this.burst(0.08, "highpass", 2400, 0.8, 0.06, this.extBus);
-    if (!up) this.burst(0.1, "bandpass", 620, 3, 0.04, this.cabBus);
+    this.shiftDip = up ? 0.3 : 0.22;
+    this.burst(0.09, "bandpass", 170, 1.6, 0.8);
+    this.burst(0.05, "bandpass", 1250, 2.5, 0.3);
   }
 
   private beep() {
@@ -415,51 +432,63 @@ export class BusAudio {
     this.burst(0.35, "bandpass", 3200, 8, 0.12 * strength + 0.01);
   }
 
-  /** MSRTC dual-tone air pressure horn: low + high with air swell and beating. */
+  /** ST air horn: two brass trumpets a third apart that bend up to pitch as the air arrives. */
   hornOn() {
     if (this.horn || this.stopped) return;
-    const t = this.ctx.currentTime;
-    const gains = this.gain(0, this.extBus);
-    const shaper = this.ctx.createWaveShaper();
-    shaper.curve = softClip(3.8);
-    const bp = this.ctx.createBiquadFilter();
-    bp.type = "bandpass";
-    bp.frequency.value = 750;
-    bp.Q.value = 0.55;
-    shaper.connect(bp).connect(gains);
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const gains = this.gain(0, this.sfx);
+    const bell = ctx.createBiquadFilter();
+    bell.type = "lowpass";
+    bell.frequency.setValueAtTime(900, t);
+    bell.frequency.exponentialRampToValueAtTime(3600, t + 0.09);
+    bell.connect(gains);
+    let formantChain: AudioNode = bell;
+    for (const [hz, q, boostDb] of [[2150, 2.2, 7], [980, 1.8, 9]] as const) {
+      const formant = ctx.createBiquadFilter();
+      formant.type = "peaking";
+      formant.frequency.value = hz;
+      formant.Q.value = q;
+      formant.gain.value = boostDb;
+      formant.connect(formantChain);
+      formantChain = formant;
+    }
+    const reed = ctx.createWaveShaper();
+    reed.curve = softClip(2);
+    reed.connect(formantChain);
+
     const oscs: OscillatorNode[] = [];
-    const tones = [294.5, 392.8, 493.2];
-    for (const [i, f] of tones.entries()) {
-      const o = this.ctx.createOscillator();
-      o.type = i === 0 ? "sawtooth" : "square";
-      o.frequency.setValueAtTime(f * 0.82, t);
-      o.frequency.exponentialRampToValueAtTime(f, t + 0.14);
-      o.connect(this.gain(0.22 - i * 0.04, shaper));
-      o.start(t);
+    // Each trumpet is a slightly mistuned pair, so the chord beats slowly like worn diaphragms.
+    for (const [hz, level] of [[311, 0.26], [312.3, 0.14], [392, 0.22], [393.9, 0.12]] as const) {
+      const o = this.osc("sawtooth", hz, reed, level);
+      o.frequency.setValueAtTime(hz * 0.9, t);
+      o.frequency.exponentialRampToValueAtTime(hz, t + 0.08);
       oscs.push(o);
     }
-    const lfo = this.ctx.createOscillator();
-    lfo.frequency.value = 5.2;
-    const lg = this.ctx.createGain();
-    lg.gain.value = 12;
-    lfo.connect(lg).connect(gains.gain);
-    lfo.start(t);
+    const breath = ctx.createBufferSource();
+    breath.buffer = this.noise;
+    breath.loop = true;
+    breath.connect(this.gain(0.05, formantChain));
+    breath.start(t);
+
     gains.gain.setValueAtTime(0.0001, t);
-    gains.gain.exponentialRampToValueAtTime(0.38, t + 0.11);
-    oscs.push(lfo);
-    this.burst(0.06, "highpass", 3800, 0.4, 0.04, this.extBus);
-    this.horn = { gains, oscs, lfo: lfo };
+    gains.gain.exponentialRampToValueAtTime(HORN_LEVEL, t + 0.05);
+    this.horn = { gains, oscs, breath };
   }
 
   hornOff() {
     if (!this.horn) return;
-    const { gains, oscs } = this.horn;
+    const { gains, oscs, breath } = this.horn;
     const t = this.ctx.currentTime;
     gains.gain.cancelScheduledValues(t);
     gains.gain.setValueAtTime(Math.max(0.0001, gains.gain.value), t);
-    gains.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
-    for (const o of oscs) o.stop(t + 0.2);
-    this.burst(0.22, "highpass", 1600, 0.5, 0.05, this.extBus);
+    gains.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    for (const o of oscs) {
+      o.detune.setTargetAtTime(-130, t, 0.05);
+      o.stop(t + 0.2);
+    }
+    breath.stop(t + 0.2);
+    this.burst(0.18, "bandpass", 2600, 0.6, 0.06);
     this.horn = null;
   }
 
