@@ -129,8 +129,8 @@ export class CameraRig {
     if (this.mode === "driver" || this.mode === "bumper") {
       const eye = this.mode === "driver" ? this.driverEye : this.bumperEye;
       cam.position.copy(eye).applyMatrix4(root.matrixWorld);
-      // Cameras look down −z; the bus faces +z.
-      e1.set(this.lookPitch, Math.PI + this.lookYaw, 0);
+      // Cameras look down −z; the bus faces +z. The cab view rests a little nose-down so the road, not the visor, fills it.
+      e1.set(this.lookPitch - (this.mode === "driver" ? 0.07 : 0), Math.PI + this.lookYaw, 0);
       cam.quaternion.copy(root.quaternion).multiply(q1.setFromEuler(e1));
       const fov = this.baseFov + (this.mode === "driver" ? 10 : 4);
       if (cam.fov !== fov) {
@@ -181,15 +181,23 @@ export class CameraRig {
     want.y = Math.max(want.y, this.space.floor(want.x, want.z, want.y) + 1.4);
     want.y = Math.min(want.y, this.space.ceiling(want.x, want.z, focus.y) - 0.8);
 
+    // The chase view aims a little ahead along the direction of travel so bends open up sooner.
+    const aimAt = focus;
+    const flat = Math.hypot(t.velocity.x, t.velocity.z);
+    if (this.mode === "chase" && !t.reversing && flat > 0.5) {
+      const lead = Math.min(1, t.speed / 15) * 5;
+      aimAt.x += (t.velocity.x / flat) * lead;
+      aimAt.z += (t.velocity.z / flat) * lead;
+    }
     if (!this.initialised) {
       this.pos.copy(want);
-      this.aim.copy(focus);
+      this.aim.copy(aimAt);
       this.initialised = true;
     } else {
       // Snap inward (to avoid seeing through hills) but ease outward.
       const k = Math.min(1, dt * (free < dist - 0.5 ? 12 : 6));
       this.pos.lerp(want, k);
-      this.aim.lerp(focus, Math.min(1, dt * 14));
+      this.aim.lerp(aimAt, Math.min(1, dt * 6));
     }
     this.pos.y = Math.max(this.pos.y, this.space.floor(this.pos.x, this.pos.z, this.pos.y) + 1.0);
     this.pos.y = Math.min(this.pos.y, this.space.ceiling(this.pos.x, this.pos.z, focus.y) - 0.6);

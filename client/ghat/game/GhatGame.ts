@@ -2,15 +2,16 @@ import * as THREE from "three";
 import type { AmbientState } from "../audio/ambient";
 import { BusAudio } from "../audio/busAudio";
 import { clamp, smoothstep } from "../core/noise";
-import { PRESETS, TRAFFIC_COUNT, type CameraMode, type Settings } from "../core/settings";
+import { applyPreset, PRESETS, TRAFFIC_COUNT, type CameraMode, type Quality, type Settings } from "../core/settings";
 import { Career, rupees } from "../systems/career";
 import { burnRate, engineHealth, impactDamage, refuelStep, repairStep, TANK_L, TOW_FEE, TOW_LITRES } from "../systems/care";
 import { buildDepots, type Depot, nearestDepot } from "../systems/depots";
+import { PassengerView } from "../systems/passengers";
 import { Police, PoliceView } from "../systems/police";
 import { buildServices, CAPACITY, type Service, Trip } from "../systems/services";
 import { type Contact, TrafficSim, TrafficView } from "../systems/traffic";
 import { drawPoi, drawTarget, type Poi } from "../ui/poi";
-import { MAIN_ONLY_LAYER, Mirrors } from "./mirrors";
+import { LeftMirrorInset, MAIN_ONLY_LAYER, Mirrors } from "./mirrors";
 import { download, type PhotoFilter, snapshot } from "./photo";
 import { Atmosphere } from "../env/atmosphere";
 import { BusPost } from "../env/post";
@@ -87,7 +88,15 @@ export interface GameCallbacks {
   onMapRequest(): void;
   onPhotoRequest(): void;
   onFatal(message: string): void;
+  /** The game changed settings on its own (automatic quality step-down). */
+  onSettingsChange(s: Settings): void;
 }
+
+const QUALITY_STEP_DOWN: Partial<Record<Quality, Quality>> = { ultra: "high", high: "medium", medium: "low" };
+/** Seconds of driving before frame rate is judged, and the window it is averaged over. */
+const AUTO_WARMUP_S = 6;
+const AUTO_WINDOW_S = 8;
+const AUTO_MIN_FPS = 32;
 
 const CAMERA_NAMES: Record<CameraMode, string> = {
   chase: "Chase camera",
@@ -138,6 +147,8 @@ export class GhatGame {
   private fps = 60;
   private fpsAcc = 0;
   private fpsFrames = 0;
+  private autoClock = 0;
+  private autoFrames = 0;
   private minimap: HTMLCanvasElement | null = null;
   private hit = newHit();
   private resizeObs: ResizeObserver;
@@ -152,9 +163,11 @@ export class GhatGame {
   private policeView: PoliceView | null = null;
   private traffic: TrafficSim | null = null;
   private trafficView: TrafficView | null = null;
+  private passengerView: PassengerView | null = null;
   private contacts: Contact[] = [];
   private mirrors: Mirrors | null = null;
   private mirrorsLive = false;
+  private mirrorInset: LeftMirrorInset | null = null;
   private photo = false;
   private photoPrevMode: CameraMode = "chase";
   private capture: { filter: PhotoFilter; resolve: (ok: boolean) => void } | null = null;
@@ -240,7 +253,12 @@ export class GhatGame {
     this.traffic.zones = this.police.zones();
     this.trafficView = new TrafficView(this.settings.shadows);
     this.scene.add(this.trafficView.group);
+    this.passengerView = new PassengerView(this.net, this.depots, this.settings.shadows);
+    this.scene.add(this.passengerView.group);
     this.mirrors = new Mirrors(this.renderer, this.scene);
+    this.mirrorInset = new LeftMirrorInset(this.mirrors.textures[0]);
+    this.camera.add(this.mirrorInset.group);
+    this.scene.add(this.camera);
 
     this.bus = new BusPhysics(this.terrain, colliders);
     this.bus.mode = this.settings.transmission;
@@ -347,6 +365,7 @@ export class GhatGame {
     if (this.bus) this.bus.mode = s.transmission;
     if (this.traffic && this.bus) this.traffic.setCount(TRAFFIC_COUNT[s.traffic], this.bus.p[0], this.bus.p[2]);
     this.trafficView?.setShadows(s.shadows);
+    this.passengerView?.setShadows(s.shadows);
     if (this.rig) this.rig.baseFov = s.fov;
     this.audio?.setVolumes({ master: s.master, engine: s.engine, music: s.music });
     this.audio?.setMusic(s.musicOn);
@@ -487,6 +506,24 @@ export class GhatGame {
     return this.bus?.mode ?? this.settings.transmission;
   }
 
+  /** Step graphics down a tier while the automatic pick can't hold a playable frame rate. */
+  private autoQuality(dt: number) {
+    const lower = QUALITY_STEP_DOWN[this.settings.quality];
+    if (!this.settings.autoQuality || !lower) return;
+    this.autoClock += dt;
+    if (this.autoClock < AUTO_WARMUP_S) return;
+    this.autoFrames++;
+    if (this.autoClock < AUTO_WARMUP_S + AUTO_WINDOW_S) return;
+    const fps = this.autoFrames / (this.autoClock - AUTO_WARMUP_S);
+    this.autoClock = 0;
+    this.autoFrames = 0;
+    if (fps >= AUTO_MIN_FPS) return;
+    const s = { ...applyPreset(this.settings, lower), autoQuality: true };
+    this.applySettings(s);
+    this.cb.onSettingsChange(s);
+    this.cb.onToast(`Graphics lowered to ${lower} to keep the drive smooth — change it in Pause › Graphics`);
+  }
+
   private loop = (now: number) => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
@@ -499,6 +536,7 @@ export class GhatGame {
       this.fpsAcc = 0;
       this.fpsFrames = 0;
     }
+    if (!this.paused && this.started) this.autoQuality(dt);
 
     for (const a of this.input.drain()) {
       if (a === "pause" || a === "map" || a === "photo" || !this.paused) this.handle(a);
@@ -541,12 +579,14 @@ export class GhatGame {
     }
     this.trafficView?.update(this.traffic!, this.atmosphere.night);
     this.policeView?.update(dt);
+    this.passengerView?.update(dt, this.camera.position, this.trip?.stop ?? null, this.trip?.crowd ?? 0);
 
     this.syncModel(dt);
     this.rig.update(dt, this.cameraTarget());
     const cam = this.camera.position;
     this.terrainView!.update(cam.x, cam.z, dt);
     this.atmosphere.sheltered = this.terrain.ceiling(cam.x, cam.z, cam.y) < Infinity;
+    this.camera.getWorldDirection(this.atmosphere.viewDir).setY(0).normalize();
     this.atmosphere.update(dt, cam, this.model.root.position, this.settings.quality === "ultra" ? 110 : 80);
     for (const d of this.atmosphere.strikes) this.audio?.thunder(d);
     this.atmosphere.strikes.length = 0;
@@ -564,6 +604,7 @@ export class GhatGame {
       this.model.setMirrorTextures(wantMirrors ? this.mirrors.textures[0] : null, wantMirrors ? this.mirrors.textures[1] : null);
     }
     if (wantMirrors) this.mirrors?.update(this.model.root);
+    this.mirrorInset?.update(this.camera, wantMirrors);
     this.post.render(0);
     if (this.capture) {
       const c = this.capture;
@@ -654,6 +695,7 @@ export class GhatGame {
       if (t.messages.length) this.cb.onToast(t.messages[t.messages.length - 1]);
       if (t.fares > 0) this.career.pay(t.fares, "fare");
       stats.passengers += t.alighted;
+      if (t.alighted > 0) this.passengerView?.alight(t.alighted, x, this.bus.p[1] - SPEC.comHeight, z, this.bus.yaw);
       if (t.finished) {
         if (t.finished.bonus > 0) this.career.pay(t.finished.bonus, "fare");
         stats.trips++;
@@ -969,7 +1011,9 @@ export class GhatGame {
     this.clouds?.dispose();
     this.trafficView?.dispose();
     this.policeView?.dispose();
+    this.passengerView?.dispose();
     this.mirrors?.dispose();
+    this.mirrorInset?.dispose();
     this.career.save();
     this.model?.dispose();
     this.atmosphere.dispose();

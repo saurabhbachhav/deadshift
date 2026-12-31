@@ -89,6 +89,8 @@ export class Trip {
   private alightQ = 0;
   private boardQ = 0;
   private timer = 0;
+  /** Queue already standing at the next stop, decided before the bus gets there so it can be seen. */
+  private pending: number | null = null;
   done = false;
 
   constructor(readonly service: Service, private rng: () => number = Math.random) {}
@@ -105,6 +107,14 @@ export class Trip {
   jolt(amount: number) {
     if (this.aboard.length === 0 || amount <= 0) return;
     this.comfort = clamp(this.comfort - amount, 0, 100);
+  }
+
+  /** People standing at the next stop right now. */
+  get crowd(): number {
+    if (this.done) return 0;
+    if (this.phase === "boarding") return this.boardQ;
+    this.pending ??= this.demand();
+    return this.pending;
   }
 
   private demand(): number {
@@ -124,7 +134,8 @@ export class Trip {
       if (here && bus.kmh < STOP_KMH) {
         this.phase = "boarding";
         this.alightQ = this.aboard.filter((r) => r.to === this.next).length;
-        this.boardQ = this.demand();
+        this.boardQ = this.pending ?? this.demand();
+        this.pending = null;
         this.waiting = this.boardQ;
         this.timer = 0.8;
         tick.messages.push(this.alightQ + this.boardQ > 0 ? `${stop.name} — doors open` : `${stop.name} — nobody waiting`);
@@ -199,5 +210,6 @@ export class Trip {
     }
     this.next++;
     this.phase = "driving";
+    this.pending = null;
   }
 }

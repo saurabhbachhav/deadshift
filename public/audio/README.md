@@ -1,6 +1,6 @@
 # Optional SFX samples
 
-Gameplay audio is **procedural** by default (`client/audio/sfx.ts`). You can add CC0 samples here; the engine tries these paths first, then falls back to synth:
+Gameplay audio is **procedural** by default (`client/audio/sfx.ts`). You can add CC0 samples here. To use one, add the file and register its path in `FILE_SAMPLES` in `client/audio/sfx.ts` (nothing is registered by default, so no requests are made); registered samples play instead of the synth:
 
 | File | `play()` name |
 |------|----------------|

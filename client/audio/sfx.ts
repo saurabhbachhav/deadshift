@@ -1,11 +1,10 @@
 import { audio, voice } from "./bus";
 
-/** Optional CC0 samples in `public/audio/` — procedural fallback if missing. */
-const FILE_SAMPLES: Partial<Record<SfxName, string>> = {
-  card: "/audio/card.webm",
-  door: "/audio/door.webm",
-  pickup: "/audio/pickup.webm",
-};
+/**
+ * Optional samples in `public/audio/`, tried before the synth. Only list files that are actually
+ * shipped (e.g. `card: "/audio/card.webm"`); every entry is fetched on load.
+ */
+const FILE_SAMPLES: Partial<Record<SfxName, string>> = {};
 
 const sampleBuf = new Map<string, AudioBuffer>();
 const sampleFailed = new Set<string>();

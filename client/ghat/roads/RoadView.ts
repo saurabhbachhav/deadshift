@@ -85,6 +85,31 @@ function roadTexture(kind: RoadKind, hwFrac: number): THREE.CanvasTexture {
   });
 }
 
+/** Standing water in dips of the road surface: dark, mirror-smooth patches that fill as the road gets wet. */
+function addPuddles(mat: THREE.MeshStandardMaterial, wet: { value: number }, threshold: number) {
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.uWet = wet;
+    s.vertexShader = "varying vec2 vPuddleXZ;\n" + s.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\nvPuddleXZ = (modelMatrix * vec4(transformed, 1.0)).xz;");
+    s.fragmentShader =
+      `uniform float uWet;
+varying vec2 vPuddleXZ;
+float puddleHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float puddleNoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(puddleHash(i), puddleHash(i + vec2(1, 0)), f.x), mix(puddleHash(i + vec2(0, 1)), puddleHash(i + vec2(1, 1)), f.x), f.y);
+}
+` +
+      s.fragmentShader.replace(
+        "#include <roughnessmap_fragment>",
+        `#include <roughnessmap_fragment>
+float puddleN = puddleNoise(vPuddleXZ * 0.11) * 0.7 + puddleNoise(vPuddleXZ * 0.43) * 0.3;
+float puddle = smoothstep(${threshold.toFixed(2)}, ${(threshold + 0.06).toFixed(2)}, puddleN) * smoothstep(0.35, 0.9, uWet);
+roughnessFactor = mix(roughnessFactor, 0.03, puddle);
+diffuseColor.rgb *= 1.0 - 0.55 * puddle;`,
+      );
+  };
+}
+
 export interface ParapetSegment {
   ax: number;
   az: number;
@@ -103,6 +128,7 @@ export class RoadView {
   readonly parapets: ParapetSegment[] = [];
   private materials = new Map<RoadKind, THREE.MeshStandardMaterial>();
   private disposables: { dispose(): void }[] = [];
+  private wet = { value: 0 };
 
   constructor(net: RoadNet, shadows: boolean) {
     for (const kind of ["highway", "ghat", "village", "dirt"] as RoadKind[]) {
@@ -117,6 +143,7 @@ export class RoadView {
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
       });
+      addPuddles(mat, this.wet, kind === "dirt" ? 0.5 : 0.62);
       this.materials.set(kind, mat);
       this.disposables.push(mat, mat.map!);
     }
@@ -127,10 +154,11 @@ export class RoadView {
 
   /** Wet roads darken and turn glossy. */
   setWet(w: number) {
+    this.wet.value = w;
     for (const [kind, m] of this.materials) {
       const dry = kind === "dirt" ? 0.98 : 0.86;
-      m.roughness = dry - w * (kind === "dirt" ? 0.35 : 0.62);
-      m.color.setScalar(1 - w * 0.3);
+      m.roughness = dry - w * (kind === "dirt" ? 0.3 : 0.4);
+      m.color.setScalar(1 - w * 0.38);
     }
   }
 

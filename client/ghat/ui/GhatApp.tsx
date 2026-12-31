@@ -70,6 +70,10 @@ export default function GhatApp() {
           else if (s === "photo") go("drive");
         },
         onFatal: setError,
+        onSettingsChange: (s) => {
+          setSettings(s);
+          saveSettings(s);
+        },
       });
     } catch (err) {
       console.error("GhatApp: WebGL unavailable", err);

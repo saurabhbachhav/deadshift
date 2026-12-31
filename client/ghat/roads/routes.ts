@@ -240,5 +240,15 @@ export function buildRouteDefs(): RoadDef[] {
     defs.push(b.def("Kada Track", "dirt", "Kasarwadi", "Kokan Kada"));
   }
 
+  // Spur from the Devrai Road out to the Tiger's Leap lookout.
+  {
+    const t = P("tiger-leap");
+    const sx = t.x + 140;
+    const sz = t.z - 120;
+    const b = new PathBuilder(sx, sz, Math.atan2(t.x - sx, t.z - sz), SEED + 10);
+    b.goTo(t.x + 20, t.z - 15, { kmax: 1 / 25, wiggle: 0.3, period: 80, stop: 12 });
+    defs.push(b.def("Tiger's Leap Track", "dirt", "Devrai Road", "Tiger's Leap"));
+  }
+
   return defs;
 }

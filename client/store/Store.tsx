@@ -95,7 +95,7 @@ function Hero({ game }: { game: Game }) {
           <Link className="gs-play gs-play--big" href={game.href} aria-label={`Play ${game.title} now`}><PlayIcon /> Play now</Link>
           <a className="gs-ghost" href="#gs-library-title">Browse games</a>
         </div>
-        <p className="gs-free">Free · Runs in your browser · Keyboard, mouse or touch</p>
+        <p className="gs-free">Free · Runs in your browser · Keyboard and mouse</p>
       </div>
     </section>
   );
@@ -181,7 +181,7 @@ export function Store() {
         <section className="gs-library" aria-labelledby="gs-library-title">
           <div className="gs-section-head">
             <h2 id="gs-library-title" tabIndex={-1}>Choose your game</h2>
-            <p>Pick one and you’re in — keyboard, mouse or touch.</p>
+            <p>Pick one and you’re in — keyboard and mouse, no installs.</p>
           </div>
           <ul className="gs-grid">
             {GAMES.map((g, i) => <Card key={g.slug} game={g} index={i} />)}

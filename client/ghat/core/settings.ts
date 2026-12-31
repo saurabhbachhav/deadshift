@@ -23,6 +23,8 @@ export interface Settings {
   /** Chase camera field of view, degrees. */
   fov: number;
   showHud: boolean;
+  /** Quality is still the automatic pick, so it may be lowered when frame rate stays poor. */
+  autoQuality: boolean;
 }
 
 export type TrafficLevel = "off" | "light" | "normal" | "busy";
@@ -52,7 +54,9 @@ const KEY = "ghat-express:settings:v2";
 
 export function defaultSettings(): Settings {
   const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 4 : 4;
-  const quality: Quality = cores >= 8 ? "high" : "medium";
+  const touch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+  // Start conservative; the game steps down further on its own if frame rate stays low.
+  const quality: Quality = cores >= 8 && !touch ? "medium" : "low";
   const p = PRESETS[quality];
   return {
     quality,
@@ -71,12 +75,13 @@ export function defaultSettings(): Settings {
     wear: true,
     fov: 58,
     showHud: true,
+    autoQuality: true,
   };
 }
 
 export function applyPreset(s: Settings, q: Quality): Settings {
   const p = PRESETS[q];
-  return { ...s, quality: q, drawDistance: p.drawDistance, shadows: p.shadows, renderScale: p.renderScale };
+  return { ...s, quality: q, drawDistance: p.drawDistance, shadows: p.shadows, renderScale: p.renderScale, autoQuality: false };
 }
 
 export function loadSettings(): Settings {
@@ -109,6 +114,7 @@ export function loadSettings(): Settings {
       wear: bool("wear"),
       fov: num("fov", 45, 80),
       showHud: bool("showHud"),
+      autoQuality: bool("autoQuality"),
     };
   } catch (err) {
     console.error("Ghat Express: ignoring unreadable saved settings", err);

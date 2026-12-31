@@ -35,6 +35,9 @@ export class Atmosphere {
   flash = 0;
   /** Distances (m) of strikes since last drained, for thunder. */
   strikes: number[] = [];
+  /** Horizontal look direction, so most bolts land where the player can see them. */
+  viewDir = new THREE.Vector3(0, 0, 1);
+  private bolt: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private boltTimer = 10;
   private flashT = 10;
   private flashPeak = 0;
@@ -56,6 +59,13 @@ export class Atmosphere {
 
   constructor(private scene: THREE.Scene, private renderer: THREE.WebGLRenderer) {
     this.sky.scale.setScalar(8000);
+    // The physical sky is far brighter than the exposure the terrain needs; scale it down or it burns to white.
+    const skyMat = this.sky.material;
+    skyMat.uniforms.uGain = { value: 0.25 };
+    skyMat.onBeforeCompile = (s) => {
+      s.uniforms.uGain = skyMat.uniforms.uGain;
+      s.fragmentShader = "uniform float uGain;\n" + s.fragmentShader.replace("#include <tonemapping_fragment>", "gl_FragColor.rgb *= uGain;\n#include <tonemapping_fragment>");
+    };
     scene.add(this.sky);
     this.envSky.scale.setScalar(1000);
     this.envScene.add(this.envSky);
@@ -86,6 +96,48 @@ export class Atmosphere {
     this.rainLines = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: 0xa8b8c8, transparent: true, opacity: 0, depthWrite: false }));
     this.rainLines.frustumCulled = false;
     scene.add(this.rainLines);
+
+    const boltMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 3.3, 4), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
+    this.bolt = new THREE.Mesh(new THREE.BufferGeometry(), boltMat);
+    this.bolt.frustumCulled = false;
+    this.bolt.visible = false;
+    scene.add(this.bolt);
+  }
+
+  /** A jagged channel with a couple of forks, as a flat ribbon facing the camera. */
+  private buildBolt(cam: THREE.Vector3, distance: number) {
+    const a = Math.random() < 0.75 ? Math.atan2(this.viewDir.x, this.viewDir.z) + (Math.random() - 0.5) * 1.1 : Math.random() * Math.PI * 2;
+    const h = clamp(distance * 0.55, 450, 2200);
+    const bx = cam.x + Math.sin(a) * h;
+    const bz = cam.z + Math.cos(a) * h;
+    const px = Math.cos(a);
+    const pz = -Math.sin(a);
+    const top = cam.y + 700 + Math.random() * 300;
+    const bottom = cam.y - 150;
+    const pos: number[] = [];
+    const channel = (x0: number, y0: number, z0: number, y1: number, width: number, segs: number, drift: number) => {
+      let x = x0;
+      let z = z0;
+      let y = y0;
+      const step = (y0 - y1) / segs;
+      for (let i = 0; i < segs; i++) {
+        const nx = x + px * (Math.random() - 0.5 + drift) * step * 0.9;
+        const nz = z + pz * (Math.random() - 0.5 + drift) * step * 0.9;
+        const ny = y - step * (0.7 + Math.random() * 0.6);
+        const w = width * (1 - (i / segs) * 0.5);
+        pos.push(x - px * w, y, z - pz * w, x + px * w, y, z + pz * w, nx + px * w, ny, nz + pz * w);
+        pos.push(x - px * w, y, z - pz * w, nx + px * w, ny, nz + pz * w, nx - px * w, ny, nz - pz * w);
+        if (i > 2 && i < segs - 4 && Math.random() < 0.12) channel(nx, ny, nz, ny - (y0 - y1) * 0.25, width * 0.45, 6, Math.random() < 0.5 ? -0.6 : 0.6);
+        x = nx;
+        y = ny;
+        z = nz;
+      }
+    };
+    channel(bx, top, bz, bottom, h * 0.0022 + 1.2, 22, 0);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    this.bolt.geometry.dispose();
+    this.bolt.geometry = g;
   }
 
   private resetDrop(i: number, y: number, c: THREE.Vector3) {
@@ -127,6 +179,10 @@ export class Atmosphere {
     u.mieCoefficient.value = lerp(0.004, 0.02, overcast);
     u.mieDirectionalG.value = 0.82;
     (u.sunPosition.value as THREE.Vector3).copy(this.sunDir);
+    u.uGain.value = lerp(0.6, 0.24, day) * lerp(1, 0.6, this.rain);
+    u.cloudCoverage.value = lerp(0.4, 0.92, overcast);
+    u.cloudDensity.value = lerp(0.4, 0.85, overcast);
+    u.time.value += dt;
     this.sky.position.copy(cam);
 
     // Sun by day, a cold moon by night, through one shadowed light.
@@ -176,11 +232,15 @@ export class Atmosphere {
       this.strikes.push(d);
       this.flashPeak = clamp(1.6 - d / 4000, 0.25, 1.4);
       this.flashT = 0;
+      if (d < 4500) this.buildBolt(cam, d);
+      else this.bolt.geometry.deleteAttribute("position");
     }
     this.flashT += dt;
     const ft = this.flashT;
     const flicker = ft < 0.07 ? 1 : ft < 0.13 ? 0.15 : ft < 0.2 ? 0.75 : Math.exp(-(ft - 0.2) * 10);
     this.flash = this.rain > 0.1 ? this.flashPeak * flicker : 0;
+    this.bolt.visible = this.rain > 0.1 && ft < 0.45 && !!this.bolt.geometry.getAttribute("position");
+    this.bolt.material.opacity = flicker;
     if (this.flash > 0.01) {
       this.hemi.intensity += this.flash * 2.5;
       this.renderer.toneMappingExposure *= 1 + this.flash * 0.5;
@@ -216,7 +276,7 @@ export class Atmosphere {
       this.envKey = key;
       this.envTimer = 2;
       const eu = this.envSky.material.uniforms;
-      for (const k of ["turbidity", "rayleigh", "mieCoefficient", "mieDirectionalG"]) eu[k].value = u[k].value;
+      for (const k of ["turbidity", "rayleigh", "mieCoefficient", "mieDirectionalG", "cloudCoverage", "cloudDensity"]) eu[k].value = u[k].value;
       (eu.sunPosition.value as THREE.Vector3).copy(this.sunDir);
       const rt = this.pmrem.fromScene(this.envScene, 0, 1, 2000);
       this.scene.environment = rt.texture;
@@ -237,5 +297,7 @@ export class Atmosphere {
     (this.stars.material as THREE.Material).dispose();
     this.rainLines.geometry.dispose();
     (this.rainLines.material as THREE.Material).dispose();
+    this.bolt.geometry.dispose();
+    this.bolt.material.dispose();
   }
 }

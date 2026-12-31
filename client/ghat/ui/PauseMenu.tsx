@@ -223,7 +223,9 @@ export default function PauseMenu({
           {tab === "graphics" && (
             <>
               <div className="gx-row">
-                <span>Quality</span>
+                <span title={settings.autoQuality ? "Picked for this device; lowered automatically if the frame rate stays low. Choose one to keep it fixed." : undefined}>
+                  Quality{settings.autoQuality && <em className="gx-auto"> auto</em>}
+                </span>
                 <div className="gx-seg">
                   {QUALITIES.map(({ q, label }) => (
                     <button type="button" key={q} className={settings.quality === q ? "on" : ""} onClick={() => onChange(applyPreset(settings, q))}>

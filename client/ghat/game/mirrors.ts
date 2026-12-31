@@ -56,3 +56,51 @@ export class Mirrors {
     this.targets.forEach((t) => t.dispose());
   }
 }
+
+/**
+ * The near-side (left) mirror sits outside the driver's field of view on a right-hand-drive bus,
+ * so the cab view shows its live image as a framed inset at the left edge of the screen.
+ */
+export class LeftMirrorInset {
+  readonly group = new THREE.Group();
+  private glass: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private frame: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+
+  constructor(texture: THREE.Texture) {
+    const mat = (m: THREE.MeshBasicMaterial) => {
+      m.depthTest = false;
+      m.depthWrite = false;
+      m.fog = false;
+      return m;
+    };
+    this.glass = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat(new THREE.MeshBasicMaterial({ map: texture })));
+    this.frame = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat(new THREE.MeshBasicMaterial({ color: 0x111111 })));
+    this.frame.renderOrder = 998;
+    this.glass.renderOrder = 999;
+    this.glass.position.z = 0.001;
+    this.group.add(this.frame, this.glass);
+    this.group.traverse((o) => o.layers.set(MAIN_ONLY_LAYER));
+    this.group.visible = false;
+  }
+
+  /** Pin to the left edge of `camera` (the group must be a child of it). */
+  update(camera: THREE.PerspectiveCamera, visible: boolean) {
+    this.group.visible = visible;
+    if (!visible) return;
+    const d = 0.5;
+    const hh = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * d;
+    const hw = hh * camera.aspect;
+    const h = hh * 0.62;
+    const w = h * (W / H);
+    this.glass.scale.set(w, h, 1);
+    this.frame.scale.set(w + hh * 0.03, h + hh * 0.03, 1);
+    this.group.position.set(-hw + w / 2 + hh * 0.06, -hh * 0.12, -d);
+  }
+
+  dispose() {
+    this.glass.geometry.dispose();
+    this.glass.material.dispose();
+    this.frame.geometry.dispose();
+    this.frame.material.dispose();
+  }
+}
