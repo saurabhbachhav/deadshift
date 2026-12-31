@@ -1,3 +1,5 @@
+import type { Season } from "../regions/season";
+
 export type Quality = "low" | "medium" | "high" | "ultra";
 export type CameraMode = "chase" | "driver" | "bumper" | "orbit";
 
@@ -14,6 +16,8 @@ export interface Settings {
   music: number;
   musicOn: boolean;
   transmission: "auto" | "manual";
+  /** Look of the real regions (Vinchure): monsoon green or dry winter. */
+  season: Season;
   showFps: boolean;
   traffic: TrafficLevel;
   /** Live side mirrors in the cab view. */
@@ -69,6 +73,7 @@ export function defaultSettings(): Settings {
     music: 0.45,
     musicOn: false,
     transmission: "auto",
+    season: "monsoon",
     showFps: false,
     traffic: "normal",
     mirrors: true,
@@ -108,6 +113,7 @@ export function loadSettings(): Settings {
       music: num("music", 0, 1),
       musicOn: bool("musicOn"),
       transmission: s.transmission === "manual" || s.transmission === "auto" ? s.transmission : base.transmission,
+      season: s.season === "dry" || s.season === "monsoon" ? s.season : base.season,
       showFps: bool("showFps"),
       traffic: typeof s.traffic === "string" && s.traffic in TRAFFIC_COUNT ? (s.traffic as TrafficLevel) : base.traffic,
       mirrors: bool("mirrors"),

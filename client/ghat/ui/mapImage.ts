@@ -1,6 +1,7 @@
 import { clamp, lerp, smoothstep } from "../core/noise";
 import type { RoadKind, RoadNet } from "../roads/network";
 import { dryness, REGIONS } from "../regions/registry";
+import { seasonDry } from "../regions/season";
 import { PLATEAU_Y, rawHeight, WORLD } from "../world/layout";
 import { allPlaces } from "../world/places";
 import { getRivers } from "../world/rivers";
@@ -59,7 +60,7 @@ export function renderMap(net: RoadNet): HTMLCanvasElement {
         r = lerp(lerp(78, 120, t), 70, steep * 0.6);
         g = lerp(lerp(138, 132, t), 76, steep * 0.6);
         b = lerp(lerp(66, 74, t), 64, steep * 0.6);
-        const dry = dryness(WORLD.minX + i * step, WORLD.minZ + j * step);
+        const dry = dryness(WORLD.minX + i * step, WORLD.minZ + j * step) * (0.3 + 0.7 * seasonDry());
         r = lerp(r, 168, dry * 0.7);
         g = lerp(g, 146, dry * 0.7);
         b = lerp(b, 96, dry * 0.7);

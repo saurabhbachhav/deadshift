@@ -4,6 +4,8 @@ import { WORLD } from "../world/layout";
 import { Kind, KIND_COUNT, STRIDE } from "../world/scatter";
 import { CHUNK, CHUNKS_X, CHUNKS_Z, chunkIndices, chunkOrigin, LOD_SEGS, type ChunkData } from "./chunkData";
 import type { ChunkRequest } from "./terrain.worker";
+import { dryness } from "../regions/registry";
+import { type Season, seasonDry } from "../regions/season";
 
 export interface TerrainSettings {
   /** Metres of terrain drawn around the camera. */
@@ -13,6 +15,8 @@ export interface TerrainSettings {
   /** Foliage radius in metres. */
   floraDistance: number;
   shadows: boolean;
+  /** Colours of the real regions; changing it repaints chunks in place. */
+  season: Season;
 }
 
 interface ChunkState {
@@ -89,7 +93,7 @@ export class TerrainView {
   private ready = 0;
   private inflight = 0;
   private nextId = 1;
-  private requests = new Map<number, { key: number; lod: number; trees: boolean }>();
+  private requests = new Map<number, { key: number; lod: number; trees: boolean; season: Season }>();
   private sea: THREE.Mesh;
   private frame = 0;
   private detail: THREE.Texture;
@@ -144,6 +148,8 @@ export class TerrainView {
       st.floraLod = -1;
     } else if (req.trees) st.treesPending = false;
     this.applyGeometry(st, msg.data!);
+    // Painted in the old season: ask again.
+    if (req.season !== this.settings.season) st.lod = -2;
   }
 
   private applyGeometry(st: ChunkState, d: ChunkData) {
@@ -217,10 +223,10 @@ export class TerrainView {
     for (const w of wanted) {
       if (this.inflight >= cap) break;
       const id = this.nextId++;
-      const req: ChunkRequest = { id, ix: w.st.ix, iz: w.st.iz, lod: w.lod, trees: w.trees };
+      const req: ChunkRequest = { id, ix: w.st.ix, iz: w.st.iz, lod: w.lod, trees: w.trees, season: s.season };
       w.st.pending = w.lod;
       if (w.trees) w.st.treesPending = true;
-      this.requests.set(id, { key: w.st.iz * CHUNKS_X + w.st.ix, lod: w.lod, trees: w.trees });
+      this.requests.set(id, { key: w.st.iz * CHUNKS_X + w.st.ix, lod: w.lod, trees: w.trees, season: s.season });
       this.workers[id % this.workers.length].postMessage(req);
       this.inflight++;
     }
@@ -279,6 +285,14 @@ export class TerrainView {
       m.setMatrixAt(m.count, mat);
       const tint = t[o + 6];
       col.setRGB(0.82 + tint * 0.36, 0.86 + tint * 0.28, 0.8 + tint * 0.3);
+      // Region trees and bushes: dusty in the dry winter, flushed green in the monsoon.
+      const dry = k === Kind.Rock ? 0 : dryness(t[o], t[o + 2]);
+      if (dry > 0) {
+        const sd = seasonDry();
+        col.r *= 1 + dry * (sd * 0.1 - (1 - sd) * 0.16);
+        col.g *= 1 + dry * (1 - sd) * 0.14 - dry * sd * 0.04;
+        col.b *= 1 - dry * (sd * 0.3 + (1 - sd) * 0.18);
+      }
       m.setColorAt(m.count, col);
       m.count++;
     }
@@ -305,8 +319,10 @@ export class TerrainView {
 
   setSettings(s: TerrainSettings) {
     const shadowsChanged = s.shadows !== this.settings.shadows;
+    const seasonChanged = s.season !== this.settings.season;
     this.settings = s;
-    if (shadowsChanged) for (const st of this.chunks.values()) st.floraLod = -2;
+    if (shadowsChanged || seasonChanged) for (const st of this.chunks.values()) st.floraLod = -2;
+    if (seasonChanged) for (const st of this.chunks.values()) if (st.lod >= 0) st.lod = -2;
   }
 
   dispose() {

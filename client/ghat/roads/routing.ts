@@ -41,7 +41,17 @@ export class Router {
   /** Nearest road point within `reach` metres, or null. */
   snap(x: number, z: number, reach = 400): Node | null {
     const h = this.net.nearest(x, z, reach, newHit());
-    return h ? { road: h.road.id, i: h.i } : null;
+    if (h) return { road: h.road.id, i: h.i };
+    // RoadNet.nearest only looks in the neighbouring grid cells; places can sit further off the road.
+    let best: Node | null = null;
+    let bd = reach;
+    for (const r of this.net.roads) {
+      for (let i = 0; i < r.n; i++) {
+        const d = Math.hypot(r.x[i] - x, r.z[i] - z);
+        if (d < bd) [bd, best] = [d, { road: r.id, i }];
+      }
+    }
+    return best;
   }
 
   /** Shortest route between two road points; null if they aren't connected. */

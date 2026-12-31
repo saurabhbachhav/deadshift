@@ -12,7 +12,7 @@ export interface GuideSign {
   z: number;
   /** Yaw of the board's face (it faces traffic coming toward the junction). */
   rot: number;
-  lines: { arrow: Arrow; name: string; km: number | null }[];
+  lines: { arrow: Arrow | null; name: string; km: number | null }[];
 }
 
 type Leg = Route["legs"][number];
@@ -42,14 +42,24 @@ export function guideSigns(net: RoadNet, router: Router, start: Node): GuideSign
     const dest = home && router.snap(home.x, home.z);
     const route = dest && router.route(start, dest);
     if (!home || !conn || !dest || !route) continue;
+    // Village name boards ~150 m out on the home road, one for each direction of travel.
+    const hr = net.roads[dest.road];
+    const names = [home.marathi, home.name].filter((n): n is string => !!n).map((name) => ({ arrow: null, name, km: null }));
+    for (const d of [1, -1]) {
+      const i = dest.i - d * 38;
+      if (i < 2 || i > hr.n - 3) continue;
+      const p = hr.point(i, d * (hr.flat + 1.8));
+      out.push({ x: p.x, y: p.y, z: p.z, rot: hr.h[i] + (d > 0 ? Math.PI : 0), lines: names });
+    }
     const k0 = route.legs.findIndex((l) => l.road === conn.id);
     if (k0 < 1) continue;
     for (let k = k0; k < route.legs.length; k++) {
       const [from, to] = [route.legs[k - 1], route.legs[k]];
       const fromJunction = router.route({ road: to.road, i: to.a }, dest);
-      const lines: GuideSign["lines"] = [{ arrow: arrow(net, from, to), name: home.name, km: fromJunction ? km(fromJunction.length) : null }];
+      const turn = arrow(net, from, to);
+      const lines: GuideSign["lines"] = [{ arrow: turn, name: home.name, km: fromJunction ? km(fromJunction.length) : null }];
       if (k === k0) {
-        let last: Arrow = lines[0].arrow;
+        let last = turn;
         for (const id of r.guide.via) {
           const p = PLACES.find((q) => q.id === id);
           const n = p && router.snap(p.x, p.z);
@@ -118,11 +128,18 @@ export function signView(signs: GuideSign[]): { group: THREE.Group; dispose(): v
     const row = (py - 0.3 * (py / H)) / s.lines.length;
     s.lines.forEach((l, k) => {
       const y = 0.15 * (py / H) + row * (k + 0.5);
-      g.font = "800 52px 'Rajdhani', 'Arial Black', sans-serif";
       g.textAlign = "left";
-      g.fillText(GLYPH[l.arrow], 26, y);
-      g.font = "700 44px 'Rajdhani', 'Arial Narrow', sans-serif";
-      g.fillText(l.name, 92, y);
+      if (l.arrow) {
+        g.font = "800 52px 'Rajdhani', 'Arial Black', sans-serif";
+        g.fillText(GLYPH[l.arrow], 26, y);
+      }
+      g.font = "700 44px 'Rajdhani', 'Noto Sans Devanagari', 'Arial Narrow', sans-serif";
+      if (l.arrow) {
+        g.fillText(l.name, 92, y);
+      } else {
+        g.textAlign = "center";
+        g.fillText(l.name, px / 2, y);
+      }
       if (l.km !== null) {
         g.textAlign = "right";
         g.fillText(`${l.km} km`, px - 26, y);

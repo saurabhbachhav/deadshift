@@ -22,6 +22,8 @@ interface Village {
   pop2011?: number;
   kind: "town" | "village";
   home?: boolean;
+  /** Road ref (e.g. "MDR3") the village's stop sits on, at that road's nearest point to the census point. */
+  onRoad?: string;
 }
 interface Lane {
   name: string;
@@ -561,9 +563,11 @@ async function main() {
     emit(pts, CLASSES[lane.cls], { name: lane.name, ref: "" }, true);
   }
 
-  // Places: each village sits on its nearest road (tracks aside); distance from the census point is reported.
+  // Places: at the census point, unless the village's stop is known to be on a particular road.
   const places = villages.map((v) => {
-    const snap = nearestOn(roadPts(4), v.at);
+    const on = v.onRoad ? emitted.filter((_, i) => roads[i].ref === v.onRoad) : [];
+    if (v.onRoad && !on.length) throw new Error(`${v.id}: no road with ref ${v.onRoad}`);
+    const snap = on.length ? nearestOn(on, v.at) : { p: v.at, d: 0 };
     return {
       id: v.id,
       name: v.name,

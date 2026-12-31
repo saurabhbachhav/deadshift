@@ -7,23 +7,11 @@
   "cell": 20,
   "inset": 130,
   "villages": [
-    { "id": "vinchure", "name": "Vinchure", "marathi": "विंचुरे", "lat": 20.659027, "lon": 74.115723, "pop2011": 1140, "kind": "village", "home": true },
+    { "id": "vinchure", "name": "Vinchure", "marathi": "विंचुरे", "lat": 20.659027, "lon": 74.115723, "onRoad": "MDR3", "pop2011": 1140, "kind": "village", "home": true },
     { "id": "kandhane", "name": "Kandhane", "marathi": "कंधाणे", "lat": 20.625596, "lon": 74.106644, "pop2011": 2911, "kind": "town" },
     { "id": "joran", "name": "Joran", "marathi": "जोरण", "lat": 20.64541, "lon": 74.100841, "pop2011": 2245, "kind": "village" },
     { "id": "vatar", "name": "Vatar", "marathi": "वटार", "lat": 20.645491, "lon": 74.13876, "pop2011": 2579, "kind": "village" },
     { "id": "dongrej", "name": "Dongrej", "marathi": "डोंगरेज", "lat": 20.661256, "lon": 74.140361, "pop2011": 1460, "kind": "village" },
     { "id": "nikwel", "name": "Nikwel", "marathi": "निकवेल", "lat": 20.627954, "lon": 74.102734, "pop2011": 1556, "kind": "village" }
-  ],
-  "lanes": [
-    { "name": "Vinchure gaon road", "cls": "road", "village": "vinchure", "snap": true, "pts": [[-20, -652], [-12, -420], [-2, -180], [0, 0], [12, 170], [40, 480], [-120, 900], [-260, 1350], [-285, 1412]] },
-    { "name": "Vinchure lane", "cls": "lane", "village": "vinchure", "pts": [[-175, -36], [-80, -22], [80, -30], [175, -58]] },
-    { "name": "Vinchure lane", "cls": "lane", "village": "vinchure", "pts": [[-130, 108], [0, 96], [140, 84]] },
-    { "name": "Vinchure lane", "cls": "lane", "village": "vinchure", "pts": [[96, -34], [104, 30], [100, 88]] },
-    { "name": "Farm track", "cls": "track", "village": "vinchure", "pts": [[-175, -36], [-480, 40], [-880, -10], [-1260, 110]] },
-    { "name": "Farm track", "cls": "track", "village": "vinchure", "pts": [[175, -58], [480, -150], [900, -110]] },
-    { "name": "Farm track", "cls": "track", "village": "vinchure", "pts": [[-12, -420], [300, -520], [700, -720]] },
-    { "name": "Vatar gaon road", "cls": "road", "village": "vatar", "snap": true, "pts": [[-1030, -190], [-520, -110], [0, 0], [50, 160]] },
-    { "name": "Vatar lane", "cls": "lane", "village": "vatar", "pts": [[-130, 40], [0, 0], [140, -30]] },
-    { "name": "Nikwel gaon road", "cls": "road", "village": "nikwel", "snap": true, "pts": [[20, -372], [6, -160], [0, 0], [-30, 120]] }
   ]
 }

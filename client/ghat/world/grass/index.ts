@@ -6,7 +6,7 @@ export interface GrassSample {
   y: number;
   /** 0 = no grass (road, rock, water, buildings) .. 1 = dense meadow. */
   density: number;
-  /** 0 = olive/dry-ish .. 1 = vivid monsoon green. */
+  /** 0 = dry straw, LUSH_OLIVE = olive, 1 = vivid monsoon green. */
   lush: number;
 }
 
@@ -82,6 +82,11 @@ export class Grass {
       s.material.roughness = 0.85 - 0.4 * u.uWet.value;
       s.layer?.update(this.camPos.x, this.camPos.z, deadline);
     }
+  }
+
+  /** Re-sample the ground, e.g. after the season changes. */
+  refresh(): void {
+    this.rebuild();
   }
 
   setOptions(opts: GrassOptions): void {

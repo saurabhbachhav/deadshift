@@ -22,6 +22,7 @@ import { newHit, RoadNet, type Road } from "../roads/network";
 import { RoadView } from "../roads/RoadView";
 import { culvertView, findCulverts } from "../regions/culverts";
 import { REGIONS } from "../regions/registry";
+import { setSeason } from "../regions/season";
 import { guideSigns, regionKmStones, signView } from "../regions/signs";
 import { Router } from "../roads/routing";
 import { buildRouteDefs } from "../roads/routes";
@@ -228,6 +229,7 @@ export class GhatGame {
 
     this.cb.onProgress(0.2, "Drawing the map");
     await frame();
+    setSeason(this.settings.season);
     this.map = renderMap(this.net);
 
     this.cb.onProgress(0.3, "Laying the roads");
@@ -357,7 +359,7 @@ export class GhatGame {
 
   private terrainSettings() {
     const p = PRESETS[this.settings.quality];
-    return { drawDistance: this.settings.drawDistance, detail: p.detail, floraDistance: p.floraDistance, shadows: this.settings.shadows };
+    return { drawDistance: this.settings.drawDistance, detail: p.detail, floraDistance: p.floraDistance, shadows: this.settings.shadows, season: this.settings.season };
   }
 
   private grassOptions() {
@@ -366,7 +368,13 @@ export class GhatGame {
   }
 
   applySettings(s: Settings) {
+    const seasonChanged = s.season !== this.settings.season;
     this.settings = s;
+    setSeason(s.season);
+    if (seasonChanged && this.map) {
+      this.map = renderMap(this.net);
+      this.grass?.refresh();
+    }
     const p = PRESETS[s.quality];
     this.renderer.shadowMap.enabled = s.shadows;
     const sun = this.atmosphere.sun;
@@ -527,7 +535,7 @@ export class GhatGame {
     const stop = this.trip?.stop;
     const target = this.waypoint ?? (stop ? { name: stop.name, x: stop.x, z: stop.z } : null);
     const from = this.router.snap(this.bus.p[0], this.bus.p[2], 60);
-    const to = target && this.router.snap(target.x, target.z);
+    const to = target && this.router.snap(target.x, target.z, 1200);
     const route = from && to ? this.router.route(from, to) : null;
     if (!target || !route) {
       this.gps = null;

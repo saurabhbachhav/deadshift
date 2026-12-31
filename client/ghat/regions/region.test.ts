@@ -165,10 +165,8 @@ function byName(name: string, pick: (r: Road) => number = (r) => r.length) {
 
 test("vinchure drives: a bus covers every road type, stays on it, and rides like the existing ghat", () => {
   const ghat = net.roads[0];
-  const lane = byName("Vinchure lane");
-  const track = byName("Farm track", (r) => Math.max(...Array.from(r.y)) - Math.min(...Array.from(r.y)));
   const sh = regionRoads.find((r) => r.name.startsWith("SH"))!;
-  const village = byName("Vinchure gaon road");
+  const village = byName("Village road");
   let crest = 0;
   for (let i = 0; i < connector.n; i++) if (connector.y[i] > connector.y[crest]) crest = i;
   let tight = 0;
@@ -177,16 +175,13 @@ test("vinchure drives: a bus covers every road type, stays on it, and rides like
   const refs = {
     paved: drive(ghat, 900, 1050, 32),
     village: drive(net.roads.find((r) => r.kind === "village")!, 50, 350, 30),
-    dirt: drive(net.roads.find((r) => r.kind === "dirt")!, 200, 500, 25),
   };
   const cases: [string, Road, number, number, number, keyof typeof refs][] = [
     ["SH19 highway", sh, 5, Math.min(sh.n - 5, 300), 50, "paved"],
     ["flat village road", village, 3, Math.min(village.n - 4, 200), 30, "village"],
-    ["uneven dirt track", track, 3, track.n - 4, 25, "dirt"],
     ["steep up to the khind", connector, crest - 130, crest - 4, 35, "paved"],
     ["steep down from the khind", connector, crest + 4, crest + 120, 35, "paved"],
     ["sharp ghat turn", connector, tight - 40, Math.min(connector.n - 4, tight + 30), 35, "paved"],
-    ["narrow village lane", lane, 2, lane.n - 3, 20, "village"],
   ];
   for (const [kind, d] of Object.entries(refs)) {
     console.log(`  reference ${kind.padEnd(8)} max ${d.maxKmh.toFixed(0)} km/h  lateral ${d.maxLat.toFixed(2)} m  body ${d.maxDy.toFixed(2)} m  peak ${d.peakG.toFixed(2)} g`);
@@ -315,7 +310,9 @@ test("vinchure entry: a paved, signed road leads in, and a bus drives it past ev
 
   const signs = guideSigns(net, router, { road: 0, i: spawn });
   assert.ok(signs.length >= 2, "junctions on the way in should be signed");
-  assert.ok(signs[0].lines.some((l) => l.name === home.name && l.km !== null && l.km > 0), "the first sign should give the distance to Vinchure");
+  const guides = signs.filter((s) => s.lines.some((l) => l.arrow));
+  assert.ok(guides[0]?.lines.some((l) => l.name === home.name && l.km !== null && l.km > 0), "the first guide sign should give the distance to Vinchure");
+  assert.equal(signs.filter((s) => s.lines.every((l) => !l.arrow && l.km === null)).length, 2, "a Vinchure name board each way on its road");
 
   const route = router.route({ road: devrai.id, i: devrai.n - 60 }, dest)!;
   const bus = new BusPhysics(terrain, new Colliders(terrain, [...parapetWalls(net), ...structureWalls(net), ...siteWalls(terrain.settlements)]));

@@ -7,6 +7,7 @@ import { buildRouteDefs } from "./roads/routes";
 import { newGround, Terrain, type GroundSample } from "./terrain/terrain";
 import { BusPhysics, SPEC, type BusInput, type Ground } from "./vehicle/busPhysics";
 import { FOOTPRINTS } from "./world/kit/buildings";
+import { regionProgram } from "./regions/registry";
 import { PLACES, rawHeight } from "./world/layout";
 import { SITE_FOOTPRINTS, siteOutline } from "./world/settlements";
 import { getFalls, getRivers, riverAt } from "./world/rivers";
@@ -396,7 +397,10 @@ test("settlements: every town and village is built up, off the roads, on level p
   for (const p of PLACES) {
     if (p.kind !== "town" && p.kind !== "village") continue;
     const kinds = sites.filter((s) => s.place === p.id).map((s) => s.kind);
-    assert.ok(kinds.includes("busStand") && kinds.length >= 10, `${p.name} has a bus stand and buildings (${kinds.length})`);
+    // Real regions build only what their program lists (OSM-backed), labels-only villages nothing.
+    const program = regionProgram(p.id);
+    if (program) assert.deepEqual(kinds.sort(), [...program].sort(), `${p.name} builds exactly its program`);
+    else assert.ok(kinds.includes("busStand") && kinds.length >= 10, `${p.name} has a bus stand and buildings (${kinds.length})`);
   }
   const hit = newHit();
   for (const s of sites) {

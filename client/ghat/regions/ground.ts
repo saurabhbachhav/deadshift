@@ -1,9 +1,10 @@
 import { fbm, smoothstep, valueNoise } from "../core/noise";
 import { Crop } from "./region";
 import { fieldAt, nalaAt } from "./registry";
+import { seasonDry } from "./season";
 
 /** Deccan in the dry winter (sRGB): tawny grass, olive scrub, brown basalt, farm parcels in every stage. */
-const D = {
+const P = {
   straw: [0.66, 0.56, 0.36],
   tawny: [0.56, 0.45, 0.28],
   scrub: [0.42, 0.41, 0.23],
@@ -12,6 +13,27 @@ const D = {
   sand: [0.74, 0.65, 0.48],
   bank: [0.5, 0.43, 0.31],
 } as const;
+
+/** The same land in the monsoon: green grazing, kharif crops up, wet soil and damp sand in the nalas. */
+const M = {
+  straw: [0.42, 0.54, 0.22],
+  tawny: [0.33, 0.49, 0.18],
+  scrub: [0.25, 0.41, 0.15],
+  rock: [0.3, 0.29, 0.25],
+  bund: [0.34, 0.42, 0.2],
+  sand: [0.55, 0.5, 0.38],
+  bank: [0.32, 0.4, 0.2],
+} as const;
+
+const CROP_MONSOON: Record<number, readonly number[]> = {
+  [Crop.Fallow]: [0.38, 0.5, 0.2],
+  [Crop.Ploughed]: [0.33, 0.25, 0.17],
+  [Crop.Onion]: [0.26, 0.48, 0.16],
+  [Crop.Wheat]: [0.32, 0.53, 0.17],
+  [Crop.Pomegranate]: [0.28, 0.43, 0.17],
+  [Crop.Grapes]: [0.29, 0.45, 0.19],
+  [Crop.Sugarcane]: [0.22, 0.44, 0.12],
+};
 
 const CROP_COLOR: Record<number, readonly number[]> = {
   [Crop.Fallow]: [0.7, 0.6, 0.41],
@@ -29,8 +51,23 @@ function mix(out: number[], a: readonly number[], t: number) {
   out[2] += (a[2] - out[2]) * t;
 }
 
-/** Recolours the monsoon palette toward the dry plateau by `dry` (0..1). */
+function blend(a: readonly number[], b: readonly number[], t: number): number[] {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+
+let cached: { sd: number; D: Record<keyof typeof P, number[]>; crops: Record<number, number[]> } | null = null;
+
+function palette(sd: number) {
+  if (cached?.sd === sd) return cached;
+  const D = Object.fromEntries(Object.keys(P).map((k) => [k, blend(M[k as keyof typeof P], P[k as keyof typeof P], sd)])) as Record<keyof typeof P, number[]>;
+  const crops = Object.fromEntries(Object.keys(CROP_COLOR).map((k) => [k, blend(CROP_MONSOON[+k], CROP_COLOR[+k], sd)]));
+  cached = { sd, D, crops };
+  return cached;
+}
+
+/** Recolours the Ghats palette toward the plateau by `dry` (0..1): dry winter or monsoon green, per the season. */
 export function dryGround(x: number, z: number, ny: number, dry: number, out: number[]) {
+  const { D, crops } = palette(seasonDry());
   const n = fbm(x / 230, z / 230, 3, 401);
   const base = [D.tawny[0], D.tawny[1], D.tawny[2]];
   mix(base, D.straw, smoothstep(-0.2, 0.5, n) * 0.6);
@@ -39,7 +76,7 @@ export function dryGround(x: number, z: number, ny: number, dry: number, out: nu
 
   const f = fieldAt(x, z);
   if (f) {
-    const c = CROP_COLOR[f.crop];
+    const c = crops[f.crop];
     const k = smoothstep(0.96, 0.99, ny);
     mix(base, c, 0.85 * k);
     mix(base, D.bund, smoothstep(2.2, 0.6, f.bund) * 0.8 * k);

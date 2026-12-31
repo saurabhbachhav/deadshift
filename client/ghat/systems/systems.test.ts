@@ -3,6 +3,7 @@ import test from "node:test";
 import { RoadNet } from "../roads/network";
 import { buildRouteDefs } from "../roads/routes";
 import { Terrain } from "../terrain/terrain";
+import { regionProgram } from "../regions/registry";
 import { PLACES } from "../world/layout";
 import { Career, START_MONEY } from "./career";
 import { burnRate, DIESEL_PER_L, refuelStep, repairStep, REPAIR_FULL, TANK_L } from "./care";
@@ -30,6 +31,7 @@ function seeded(seed: number) {
 test("depots: every town and village has a stand; pumps, garages and checkposts sit in the lane", () => {
   for (const p of PLACES) {
     if (p.kind !== "town" && p.kind !== "village") continue;
+    if (regionProgram(p.id) && !regionProgram(p.id)!.includes("busStand")) continue;
     assert.ok(depots.some((d) => d.kind === "stand" && d.place === p.id), `${p.name} has a bus stop`);
   }
   assert.ok(depots.filter((d) => d.kind === "pump").length >= 4, "at least four petrol pumps");

@@ -3,12 +3,14 @@
 The first real-data region of the Ghat Express world: a ~6 × 6 km core around
 Vinchure (Satana taluka, Nashik), east of the procedural Ghats, reached from
 Devrai over the Selbari Khind. Research and the original proposal are in
-[LAYOUT.md](LAYOUT.md).
+[LAYOUT.md](LAYOUT.md). Since the real-layout pass the region shows only what
+OpenStreetMap, SRTM and the census show; see "Real layout and seasons" below.
 
 ## Adding a region
 
-1. Write `scripts/regions/<id>.json` (bbox, villages with census lat/lon, any
-   hand-placed lanes) and run `node --import tsx scripts/bake-region.ts <id>`.
+1. Write `scripts/regions/<id>.json` (bbox, villages with census lat/lon; a
+   village whose stop is known to be on a particular road gets `onRoad`, e.g.
+   `"MDR3"`) and run `node --import tsx scripts/bake-region.ts <id>`.
    It downloads OSM (Overpass) and SRTM terrain tiles once into the OS temp
    cache and writes `client/ghat/regions/<id>/data.ts` (~270 KB).
 2. Add `client/ghat/regions/<id>/index.ts` (divide ridge, connector waypoints,
@@ -25,11 +27,10 @@ and bus services all read the registry; nothing else needs editing.
 | Terrain heights | SRTM 30 m (AWS Terrain Tiles), 20 m grid, 25 m blur | Real shape; offset so the plateau sits at the Ghats plateau height (+49.7 m) |
 | SH19, MDR 2/3/39, ODR 7/11, unclassified roads | OpenStreetMap | Real alignment, eased to bus-drivable curves (min radius 32 m SH, 24 m MDR, 18 m ODR) |
 | Nalas (Hatni, Aram, Kaner) | OpenStreetMap waterways | Real alignment; bed depth/width are estimates |
-| Village positions (Vinchure, Kandhane, Joran, Vatar, Dongrej, Nikwel) | Census 2011 village points, snapped to the nearest road | Within 0–134 m |
-| Farm buildings outside villages | OpenStreetMap building footprints | Real position; generic rural model |
-| Vinchure gaon road, Vinchure lanes, 4 farm tracks, Vatar gaon road and lanes, Nikwel gaon road | Hand-placed | **Approximate** (`approx: true` in data.ts). OSM has no lanes inside these villages |
-| Village buildings, temples, schools | Procedural program per village | **Approximate**, generic labels only (Gram Mandir, Z.P. School, ST stand) |
-| Fields and crops (onion, pomegranate, grapes, wheat, fallow, sugarcane by nalas) | Procedural parcels | **Approximate**, dry-winter look |
+| Kandhane, Joran, Vatar, Dongrej, Nikwel | Census 2011 village points | Labels at the census point; no buildings (OSM maps none at these cores) |
+| Vinchure | Census point, moved to its stop on MDR 3 (player's home cluster) | MDR 3's nearest point to the census centroid, 1.4 km SSW of it: one ST bus stop and a name board each way, no houses |
+| Farm buildings | 35 OpenStreetMap building footprints | Real position and orientation; generic rural model |
+| Fields and crops (onion, pomegranate, grapes, wheat, fallow, sugarcane by nalas) | Procedural parcels | **Approximate**; dry-winter or monsoon colours per the Season setting |
 | Selbari divide and Selbari Khind connector | Procedural | **Approximate**: the real range is there, the pass road is invented to join the two maps |
 
 Unnamed OSM roads use generic labels (Village road, Farm track); no proper
@@ -51,53 +52,74 @@ culverts.
   (worst second difference 0.29 vs 0.49 m/m² on the untouched Ghats plateau);
 - roads: widths (SH 7 m, MDR 5.8 m, village ≥ 4 m, tracks 3.8 m), grade caps,
   bend radius ≥ 15 m (tracks ≥ 9 m), every ≥ 4 m drop beside a paved road walled;
-- a headless bus drive on seven road types, compared with an existing road of the same surface;
+- a headless bus drive on five stretches (SH19, an unnamed OSM village road, three on the connector), compared with an existing road of the same surface;
 - a bus steered at the connector's 11 m embankment is held by the parapet
   (the same run without walls ends 28 m off the road).
 
 | Drive | Distance | Climb | Max speed | Lateral / edge | Body vs road | Peak vertical |
 | --- | --- | --- | --- | --- | --- | --- |
-| Reference: Ambeghat ghat road | 600 m | +40 m | 29 km/h | 3.34 / 4.90 m | 0.17 m | 0.42 g |
-| SH19 highway | 1180 m | +6 m | 47 km/h | 3.14 / 4.90 m | 0.12 m | 0.23 g |
-| Flat village road | 796 m | −10 m | 28 km/h | 1.25 / 3.10 m | 0.19 m | 0.20 g |
-| Uneven dirt track | 1256 m | −6 m | 23 km/h | 1.21 / 2.50 m | 0.21 m | 0.32 g |
-| Steep up to the khind | 504 m | +48 m | 25 km/h | 1.56 / 4.10 m | 0.14 m | 0.27 g |
-| Steep down from the khind | 464 m | −37 m | 37 km/h | 2.32 / 4.10 m | 0.11 m | 0.24 g |
-| Sharp ghat turn (R 17 m) | 280 m | −27 m | 37 km/h | 2.29 / 4.10 m | 0.16 m | 0.25 g |
-| Narrow village lane | 164 m | +1 m | 17 km/h | 1.62 / 2.80 m | 0.19 m | 0.09 g |
+| Reference: Ambeghat ghat road | 600 m | +40 m | 29 km/h | 3.34 / 4.90 m | 0.20 m | 0.46 g |
+| SH19 highway | 1180 m | +3 m | 47 km/h | 3.12 / 4.90 m | 0.10 m | 0.22 g |
+| OSM village road (unnamed) | 788 m | −12 m | 27 km/h | 3.07 / 3.40 m | 0.19 m | 0.19 g |
+| Steep up to the khind | 504 m | +48 m | 32 km/h | 1.59 / 4.10 m | 0.14 m | 0.35 g |
+| Steep down from the khind | 464 m | −36 m | 37 km/h | 2.35 / 4.10 m | 0.11 m | 0.23 g |
+| Sharp ghat turn (R 17 m) | 280 m | −27 m | 37 km/h | 2.33 / 4.10 m | 0.15 m | 0.24 g |
 
 The same drives were repeated in the real game (Chrome, `/bus` dev build, same
-autopilot, 160 m each, low graphics preset), all completing without leaving the
-road:
+autopilot, 160 m each, low graphics preset, before the 3-speed gearbox), all
+completing without leaving the road:
 
 | Drive | Max speed | Lateral / edge | Screenshot |
 | --- | --- | --- | --- |
 | Reference: Ambeghat ghat road | 24 km/h | 2.19 / 4.90 m | `0-reference-ambeghat-ghat.png` |
 | SH19 highway | 33 km/h | 2.73 / 4.90 m | `1-sh19-highway.png` |
-| Flat village road | 29 km/h | 1.15 / 3.10 m | `2-flat-village-road.png` |
-| Uneven dirt track | 22 km/h | 0.98 / 2.50 m | `3-uneven-dirt-track.png` |
 | Steep up to the khind | 24 km/h | 1.55 / 4.10 m | `4-steep-up-selbari-khind.png` |
 | Steep down from the khind | 37 km/h | 1.55 / 4.10 m | `5-steep-down-from-khind.png` |
 | Sharp ghat turn | 37 km/h | 2.43 / 4.10 m | `6-sharp-ghat-turn-parapet.png` |
-| Narrow village lane | 17 km/h | 1.61 / 2.80 m | `7-narrow-village-lane.png` |
 
 Screenshots are in `docs/screenshots/vinchure/`.
 
 ## Getting there
 
-About 20 km from the spawn, all paved:
+About 18 km from the spawn, all paved:
 
 1. Climb the Ambeghat Ghat Road to the plateau (6.7 km).
 2. Take the Devrai Road south to Devrai (3.7 km).
-3. At Devrai, turn left at the green sign (Selbari Khind / Kandhane / Vinchure 9.3 km / Satana) onto the Selbari Khind Road, over the pass (3.3 km).
+3. At Devrai, turn left at the green sign (Selbari Khind / Kandhane / Vinchure 7.8 km / Satana) onto the Selbari Khind Road, over the pass (3.3 km).
 4. Bear right onto SH 19 toward Kandhane (1.7 km).
 5. Turn left onto MDR 2, north (2.2 km).
-6. Turn right onto MDR 3, east (0.7 km).
-7. Turn left onto the Vinchure gaon road, north into the village (1.5 km).
+6. Turn right onto MDR 3, east, 0.6 km to the Vinchure ST stop, between the two "विंचुरे / Vinchure" boards.
 
 Every turn from step 3 on has a guide sign, and the milestones on the Selbari Khind Road count down to Vinchure. Shortcuts: "Start at Vinchure" on the start screen, the pause menu's Travel tab (Vinchure is always open), or pick Vinchure in the map's place list and "Set GPS" for a blue route line on the minimap and map.
 
 Two things used to stop buses on the way in: Devrai's bus shelter stood on the inside of the turn onto the Selbari Khind Road (buildings now keep 18 m clear of junctions), and the connector met SH 19 in a 93° kink between embankment parapets (it now curves in and joins at about 34°). `region.test.ts` drives Devrai to Vinchure past every building and wall to keep it that way.
+
+## Real layout and seasons
+
+Approved from the real-layout proposal (OSM, census and SRTM only; no photos):
+
+- **Removed:** every hand-placed road (Vinchure gaon road, three lanes, three farm
+  tracks, Vatar gaon road and lane, Nikwel gaon road) and every procedural village
+  program in the region (about 155 building slots, generic temple, school and
+  panchayat labels). The bake no longer has lanes to place.
+- **Kept:** the real OSM roads (SH19, MDR 2/3/39, ODR 7/11, unnamed village roads),
+  nalas, the 35 OSM farm buildings and the SRTM terrain.
+- **Vinchure:** OSM maps no gaothan, so the village is its ST bus stop on MDR 3, where
+  the player's home cluster is, at MDR 3's nearest point to the census centroid.
+  There's one generic MSRTC shelter ("एस.टी. स्थानक") and a green "विंचुरे / Vinchure"
+  board 150 m out on each side; no houses. The census centroid stays in the data
+  (`census` on the place) and on the comparison map.
+- **Neighbours:** Kandhane, Joran, Vatar, Dongrej and Nikwel are map labels at their
+  census points; they have no buildings. The region's bus service is Devrai to
+  Vinchure.
+- **Season** (pause menu, Graphics): *Monsoon* (default) or *Dry winter*. It changes
+  colours only (ground and crop palette, grass from green to straw, tree and bush
+  tint, the map) and repaints in place; terrain shape, trees and colliders are
+  identical in both.
+
+`real-0-before-after.png` compares the baked region before and after (red dashed
+= removed invented roads). In-game: `real-1-mdr3-stop-monsoon.png`,
+`real-2-mdr3-stop-dry.png`, `real-3-name-board-dry.png`, `real-4-map-dry.png`.
 
 ## Attribution
 

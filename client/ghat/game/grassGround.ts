@@ -2,7 +2,10 @@ import { fbm, smoothstep } from "../core/noise";
 import type { Terrain } from "../terrain/terrain";
 import { rawHeight } from "../world/layout";
 import { riverAt } from "../world/rivers";
+import { dryness } from "../regions/registry";
+import { seasonDry } from "../regions/season";
 import type { GrassGround, GrassSample } from "../world/grass";
+import { LUSH_OLIVE } from "../world/grass/material";
 
 /** Where grass grows: not on roads, rock, water, building plots or steep faces. */
 export function grassGround(terrain: Terrain): GrassGround {
@@ -14,7 +17,9 @@ export function grassGround(terrain: Terrain): GrassGround {
       const w = c.w;
       out.y = y;
       out.density = 0;
-      out.lush = 0.5 + 0.5 * fbm(x / 90, z / 90, 2, 23);
+      // Dry-winter regions go to straw; the monsoon keeps them green like the Ghats.
+      const dry = dryness(x, z) * seasonDry();
+      out.lush = (LUSH_OLIVE + (1 - LUSH_OLIVE) * (0.5 + 0.5 * fbm(x / 90, z / 90, 2, 23))) * (1 - dry);
       if (w > 0.35) return out;
       const e = 1;
       const gx = (terrain.height(x + e, z) - y) / e;
@@ -25,7 +30,7 @@ export function grassGround(terrain: Terrain): GrassGround {
       const river = riverAt(x, z);
       if (river && river.d < river.halfW + 3) return out;
       if (terrain.settlements.blocked(x, z, 1)) return out;
-      out.density = smoothstep(0.78, 0.92, ny) * (s === "mud" ? 0.35 : 1) * (1 - w / 0.35);
+      out.density = smoothstep(0.78, 0.92, ny) * (s === "mud" ? 0.35 : 1) * (1 - w / 0.35) * (1 - 0.5 * dry);
       return out;
     },
   };

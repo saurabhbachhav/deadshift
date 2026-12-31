@@ -9,7 +9,12 @@ export interface GrassUniforms {
   uBase: { value: THREE.Color };
   uOlive: { value: THREE.Color };
   uVivid: { value: THREE.Color };
+  uStraw: { value: THREE.Color };
+  uStrawBase: { value: THREE.Color };
 }
+
+/** Grass `lush` at which blades are plain olive: below it they dry toward straw, above it green up. */
+export const LUSH_OLIVE = 0.3;
 
 export interface LayerUniforms {
   uFade: { value: THREE.Vector2 };
@@ -27,6 +32,8 @@ export function grassUniforms(): GrassUniforms {
     uBase: { value: new THREE.Color(0x1d3a0b) },
     uOlive: { value: new THREE.Color(0x7f8c2c) },
     uVivid: { value: new THREE.Color(0x58b21c) },
+    uStraw: { value: new THREE.Color(0xb59a5a) },
+    uStrawBase: { value: new THREE.Color(0x6b5a32) },
   };
 }
 
@@ -73,7 +80,7 @@ vec3 grassWorld(vec3 p) {
 function injectVertex(shader: THREE.WebGLProgramParametersWithUniforms, u: object, color: boolean): void {
   Object.assign(shader.uniforms, u);
   let vs = shader.vertexShader
-    .replace("#include <common>", `#include <common>\n${VERT_COMMON}${color ? "uniform vec3 uBase;\nuniform vec3 uOlive;\nuniform vec3 uVivid;\nvarying vec3 vGrassCol;" : ""}`)
+    .replace("#include <common>", `#include <common>\n${VERT_COMMON}${color ? "uniform vec3 uBase;\nuniform vec3 uOlive;\nuniform vec3 uVivid;\nuniform vec3 uStraw;\nuniform vec3 uStrawBase;\nvarying vec3 vGrassCol;" : ""}`)
     .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed = grassWorld(position);");
   if (color) {
     vs = vs
@@ -81,8 +88,11 @@ function injectVertex(shader: THREE.WebGLProgramParametersWithUniforms, u: objec
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
-        vec3 tipCol = mix(uOlive, uVivid, aProp.y) * (0.85 + 0.3 * fract(aProp.z * 7.31));
-        vGrassCol = mix(uBase * (0.8 + 0.4 * aProp.y), tipCol, smoothstep(0.0, 0.9, aT)) * mix(0.55, 1.0, aT);`,
+        // Lush 0..${LUSH_OLIVE} is dry straw to olive, ${LUSH_OLIVE}..1 olive to monsoon green.
+        float green = clamp((aProp.y - ${LUSH_OLIVE}) / ${(1 - LUSH_OLIVE).toFixed(2)}, 0.0, 1.0);
+        float alive = clamp(aProp.y / ${LUSH_OLIVE}, 0.0, 1.0);
+        vec3 tipCol = (aProp.y < ${LUSH_OLIVE} ? mix(uStraw, uOlive, alive) : mix(uOlive, uVivid, green)) * (0.85 + 0.3 * fract(aProp.z * 7.31));
+        vGrassCol = mix(mix(uStrawBase, uBase, alive) * (0.8 + 0.4 * green), tipCol, smoothstep(0.0, 0.9, aT)) * mix(0.55, 1.0, aT);`,
       );
   }
   shader.vertexShader = vs;

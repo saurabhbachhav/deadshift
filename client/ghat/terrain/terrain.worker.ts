@@ -4,6 +4,7 @@ import { scatterCell, SCATTER_CELL } from "../world/scatter";
 import { buildChunk, CHUNK, chunkOrigin } from "./chunkData";
 import { Terrain } from "./terrain";
 import { WORLD } from "../world/layout";
+import { type Season, setSeason } from "../regions/season";
 
 export interface ChunkRequest {
   id: number;
@@ -11,6 +12,7 @@ export interface ChunkRequest {
   iz: number;
   lod: number;
   trees: boolean;
+  season: Season;
 }
 
 interface WorkerScope {
@@ -26,6 +28,7 @@ scope.postMessage({ type: "ready" });
 
 scope.onmessage = (e) => {
   const req = e.data;
+  setSeason(req.season);
   const data = buildChunk(terrain, req.ix, req.iz, req.lod);
   let trees: Float32Array | null = null;
   if (req.trees) {

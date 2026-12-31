@@ -265,6 +265,17 @@ export default function PauseMenu({
                   ))}
                 </div>
               </div>
+              <div className="gx-row">
+                <span title="How the Baglan plateau looks: green in the monsoon, tawny in the dry winter">Season</span>
+                <div className="gx-seg">
+                  <button type="button" className={settings.season === "monsoon" ? "on" : ""} onClick={() => set({ season: "monsoon" })}>
+                    Monsoon
+                  </button>
+                  <button type="button" className={settings.season === "dry" ? "on" : ""} onClick={() => set({ season: "dry" })}>
+                    Dry winter
+                  </button>
+                </div>
+              </div>
               <Slider label="Draw distance" value={settings.drawDistance} min={1000} max={5000} step={100} fmt={(v) => `${(v / 1000).toFixed(1)} km`} onChange={(v) => set({ drawDistance: v })} />
               <Slider label="Render scale" value={settings.renderScale} min={0.5} max={1} step={0.05} fmt={pct} onChange={(v) => set({ renderScale: v })} />
               <Toggle label="Shadows" on={settings.shadows} onChange={(v) => set({ shadows: v })} />
