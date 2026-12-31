@@ -29,6 +29,17 @@ Deadshift — media licenses
 
 Replace with Quaternius/Kenney CC0 packs (same filenames) for strict CC0-only shipping — see public/models/README.md.
 
+Ghat Express map data (client/ghat/regions/)
+---------------------------------------------
+- Baglan / Vinchure region (client/ghat/regions/vinchure/data.ts) — roads, nalas, farm
+  buildings and village positions derived from OpenStreetMap.
+  © OpenStreetMap contributors, available under the Open Database License (ODbL 1.0):
+  https://www.openstreetmap.org/copyright
+  Village positions cross-checked against Census of India 2011 village directory points.
+  Terrain heights from SRTM (NASA/USGS, public domain) via AWS Terrain Tiles
+  (https://registry.opendata.aws/terrain-tiles/), blurred and offset by scripts/bake-region.ts.
+  Hand-placed village lanes and farm tracks are marked approx in the data file.
+
 Audio (public/audio/)
 -----------------------
 No sample files are bundled. All in-game SFX are synthesized in code unless
