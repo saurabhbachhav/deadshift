@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import GhatErrorBoundary from "./GhatErrorBoundary";
 
 const GhatApp = dynamic(() => import("./GhatApp"), {
   ssr: false,
@@ -8,5 +9,9 @@ const GhatApp = dynamic(() => import("./GhatApp"), {
 });
 
 export default function GhatShell() {
-  return <GhatApp />;
+  return (
+    <GhatErrorBoundary>
+      <GhatApp />
+    </GhatErrorBoundary>
+  );
 }

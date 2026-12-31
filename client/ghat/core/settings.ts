@@ -84,14 +84,34 @@ export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return base;
-    const saved = JSON.parse(raw) as Partial<Settings>;
-    return {
-      ...base,
-      ...saved,
-      quality: saved.quality && saved.quality in PRESETS ? saved.quality : base.quality,
-      traffic: saved.traffic && saved.traffic in TRAFFIC_COUNT ? saved.traffic : base.traffic,
+    const saved: unknown = JSON.parse(raw);
+    if (!saved || typeof saved !== "object") return base;
+    const s = saved as Record<string, unknown>;
+    const num = (k: keyof Settings, lo: number, hi: number) => {
+      const v = s[k];
+      return typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : (base[k] as number);
     };
-  } catch {
+    const bool = (k: keyof Settings) => (typeof s[k] === "boolean" ? (s[k] as boolean) : (base[k] as boolean));
+    return {
+      quality: typeof s.quality === "string" && s.quality in PRESETS ? (s.quality as Quality) : base.quality,
+      drawDistance: num("drawDistance", 800, 6000),
+      shadows: bool("shadows"),
+      renderScale: num("renderScale", 0.5, 1),
+      master: num("master", 0, 1),
+      engine: num("engine", 0, 1),
+      ambience: num("ambience", 0, 1),
+      music: num("music", 0, 1),
+      musicOn: bool("musicOn"),
+      transmission: s.transmission === "manual" || s.transmission === "auto" ? s.transmission : base.transmission,
+      showFps: bool("showFps"),
+      traffic: typeof s.traffic === "string" && s.traffic in TRAFFIC_COUNT ? (s.traffic as TrafficLevel) : base.traffic,
+      mirrors: bool("mirrors"),
+      wear: bool("wear"),
+      fov: num("fov", 45, 80),
+      showHud: bool("showHud"),
+    };
+  } catch (err) {
+    console.error("Ghat Express: ignoring unreadable saved settings", err);
     return base;
   }
 }
