@@ -12,7 +12,7 @@ export interface Tile {
 type Rect = readonly [x: number, y: number, w: number, h: number];
 
 const ATLAS_SIZE = 1024;
-const ATLAS_HEIGHT = 1536;
+const ATLAS_HEIGHT = 1792;
 const INSET_PX = 3;
 
 const RECTS = {
@@ -46,6 +46,14 @@ const RECTS = {
   rubble: [256, 1280, 256, 256],
   meshGreen: [512, 1280, 256, 256],
   templeGate: [768, 1280, 256, 256],
+  mandirBoard: [0, 1536, 256, 128],
+  shalaBoard: [256, 1536, 256, 128],
+  gavKandhane: [512, 1536, 256, 128],
+  gavJoran: [768, 1536, 256, 128],
+  gavVatar: [0, 1664, 256, 128],
+  gavDongrej: [256, 1664, 256, 128],
+  gavNikwel: [512, 1664, 256, 128],
+  gavVirgaon: [768, 1664, 256, 128],
 } satisfies Record<string, Rect>;
 
 export type TileName = keyof typeof RECTS;
@@ -72,6 +80,8 @@ interface SignSpec {
   sub?: string;
   glow: number;
   accent?: string;
+  /** Height of the second line against the board's. */
+  subScale?: number;
 }
 
 const SIGN_SPECS: [TileName, SignSpec][] = [
@@ -90,6 +100,14 @@ const SIGN_SPECS: [TileName, SignSpec][] = [
   ["viewPoint", { bg: "#1f5f3a", fg: "#ffffff", title: "View Point", sub: "दरी दर्शन · Selfie Point", glow: 0 }],
   ["templeSign", { bg: "#f28c1b", fg: "#7a1010", title: "श्री हनुमान मंदिर", sub: "॥ जय बजरंगबली ॥", glow: 0.3 }],
   ["kajalKirana", { bg: "#17608c", fg: "#ffffff", title: "काजल किराणा सेंटर", glow: 0.8 }],
+  ["mandirBoard", { bg: "#d8701c", fg: "#fff3d0", title: "मंदिर", glow: 0.35 }],
+  ["shalaBoard", { bg: "#2f62a8", fg: "#ffffff", title: "प्राथमिक शाळा", glow: 0.15 }],
+  ["gavKandhane", { bg: "#0b6b3b", fg: "#f4f4ef", title: "कंधाणे", sub: "Kandhane", subScale: 0.3, glow: 0.12 }],
+  ["gavJoran", { bg: "#0b6b3b", fg: "#f4f4ef", title: "जोरण", sub: "Joran", subScale: 0.3, glow: 0.12 }],
+  ["gavVatar", { bg: "#0b6b3b", fg: "#f4f4ef", title: "वटार", sub: "Vatar", subScale: 0.3, glow: 0.12 }],
+  ["gavDongrej", { bg: "#0b6b3b", fg: "#f4f4ef", title: "डोंगरेज", sub: "Dongrej", subScale: 0.3, glow: 0.12 }],
+  ["gavNikwel", { bg: "#0b6b3b", fg: "#f4f4ef", title: "निकवेल", sub: "Nikwel", subScale: 0.3, glow: 0.12 }],
+  ["gavVirgaon", { bg: "#0b6b3b", fg: "#f4f4ef", title: "विरगाव", sub: "Virgaon", subScale: 0.3, glow: 0.12 }],
 ];
 
 function fitText(ctx: CanvasRenderingContext2D, text: string, cx: number, cy: number, maxW: number, sizePx: number): void {
@@ -117,7 +135,7 @@ function paintSign(ctx: CanvasRenderingContext2D, [x, y, w, h]: Rect, spec: Sign
   fitText(ctx, spec.title, x + w / 2, y + h * (spec.sub ? 0.42 : 0.54), w - 48, h * (spec.sub ? 0.46 : 0.62));
   if (!spec.sub) return;
   ctx.fillStyle = spec.accent ?? spec.fg;
-  fitText(ctx, spec.sub, x + w / 2, y + h * 0.78, w - 64, h * 0.19);
+  fitText(ctx, spec.sub, x + w / 2, y + h * 0.78, w - 64, h * (spec.subScale ?? 0.19));
 }
 
 function paintWindow(ctx: CanvasRenderingContext2D, [x, y, w, h]: Rect, pane: string, curtain: string | null): void {

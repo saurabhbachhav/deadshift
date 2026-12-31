@@ -691,7 +691,10 @@ export class GhatGame {
     this.clouds?.update(dt, cam, this.camera.far, 1 - atm.night + atm.flash * 0.6, overcast, atm.mist, atm.sun.color);
     this.roadView!.setWet(this.atmosphere.wet);
     this.post.setNight(this.atmosphere.night);
-    for (const k of this.kits) k.setNight(this.atmosphere.night);
+    for (const k of this.kits) {
+      k.setNight(this.atmosphere.night);
+      k.cull(cam, this.atmosphere.fog.far);
+    }
     this.water?.update(dt, cam, this.atmosphere.night);
     this.grass?.update(this.camera, dt, 0.25 + this.atmosphere.rain * 0.6, this.atmosphere.wet);
     const wantMirrors = this.settings.mirrors && this.rig.mode === "driver" && !this.photo;

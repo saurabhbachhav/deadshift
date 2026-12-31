@@ -91,6 +91,10 @@ const _up = new THREE.Vector3(0, 1, 0);
 export class Builder {
   readonly layers = [new LayerBuffer(), new LayerBuffer(), new LayerBuffer()];
   rand: () => number = () => 0.5;
+  /** Offset to the pole this one's wires run to, in the local frame. */
+  wire: Vec3 | null = null;
+  /** Atlas tile lettered on this placement's board. */
+  label: TileName | null = null;
   private stack: THREE.Matrix4[] = [new THREE.Matrix4()];
 
   begin(base: THREE.Matrix4, rand: () => number): void {

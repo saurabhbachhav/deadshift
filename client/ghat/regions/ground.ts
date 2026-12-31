@@ -1,7 +1,7 @@
 import { fbm, smoothstep, valueNoise } from "../core/noise";
 import { Crop } from "./region";
 import { newHit, type RoadNet } from "../roads/network";
-import { fieldAt, gaothanWeight, nalaAt } from "./registry";
+import { fieldAt, gaothanWeight, laneWeight, nalaAt } from "./registry";
 import { seasonDry } from "./season";
 
 /** Deccan in the dry winter (sRGB): tawny grass, olive scrub, brown basalt, farm parcels in every stage. */
@@ -76,14 +76,15 @@ export function villageEarth(): number[] {
 
 const roadHit = newHit();
 
-/** How bare the ground is trodden inside the gaothan (0..1): the road's verges most, patches between the houses less. */
+/** How bare the ground is trodden inside the gaothan (0..1): lanes and the road's verges most, patches between the houses less. */
 export function troddenEarth(net: RoadNet, x: number, z: number): number {
   const village = gaothanWeight(x, z);
-  if (village <= 0) return 0;
+  const lane = 0.95 * laneWeight(x, z);
+  if (village <= 0) return lane;
   const road = net.nearest(x, z, 24, roadHit);
   const verge = road ? smoothstep(road.road.flat + 11, road.road.flat + 2, road.dist + 3 * valueNoise(x / 9, z / 9, 405)) : 0;
   const patches = 0.88 * smoothstep(-0.35, 0.1, fbm(x / 38, z / 38, 2, 407));
-  return village * Math.max(0.92 * verge, patches);
+  return Math.max(lane, village * Math.max(0.92 * verge, patches));
 }
 
 /** Recolours the Ghats palette toward the plateau by `dry` (0..1): dry winter or monsoon green, per the season. */

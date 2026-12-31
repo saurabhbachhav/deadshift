@@ -1,4 +1,5 @@
 import { clamp } from "../core/noise";
+import type { VillageSpec } from "../world/villages";
 import type { RegionData } from "./types";
 
 /** Distance over which a region's real heights fade into the procedural world. */
@@ -57,8 +58,8 @@ export class RealRegion {
   private readonly hubs: { x: number; z: number; r: number }[];
   private readonly irrigated: { x: number; z: number } | null;
 
-  /** Fields around `irrigated` (a place id) grow cane as if beside a nala. */
-  constructor(readonly data: RegionData, irrigated?: string) {
+  /** Fields around `irrigated` (a place id) grow cane as if beside a nala. `villages` keep their own ground clear of crops instead of their census point. */
+  constructor(readonly data: RegionData, irrigated?: string, villages: readonly Pick<VillageSpec, "id" | "earth">[] = []) {
     this.irrigated = data.places.find((p) => p.id === irrigated) ?? null;
     this.b = data.bounds;
     const { nx, nz, cell, dm } = data.heights;
@@ -87,7 +88,10 @@ export class RealRegion {
           }
       }
     }
-    this.hubs = data.places.map((p) => ({ x: p.x, z: p.z, r: p.kind === "town" ? 230 : 170 }));
+    this.hubs = [
+      ...data.places.filter((p) => !villages.some((v) => v.id === p.id)).map((p) => ({ x: p.x, z: p.z, r: p.kind === "town" ? 230 : 170 })),
+      ...villages.flatMap((v) => v.earth.map(([x, z, r]) => ({ x, z, r }))),
+    ];
   }
 
   contains(x: number, z: number, margin = 0): boolean {

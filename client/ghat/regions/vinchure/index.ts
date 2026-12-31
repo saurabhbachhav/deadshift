@@ -2,6 +2,7 @@ import { RealRegion } from "../region";
 import type { RegionDef } from "../registry";
 import type { SiteKind } from "../../world/settlements";
 import { DATA } from "./data";
+import { VILLAGES } from "./villages";
 
 /** The square by the ST stop first (memorial, shop, temple), then the lanes of houses thinning out along MDR 3. */
 const GAOTHAN: SiteKind[] = [
@@ -16,10 +17,10 @@ const GAOTHAN: SiteKind[] = [
 /**
  * Vinchure (विंचुरे), Baglan taluka, Nashik — a 6 × 6 km window of the real terrain, roads and nalas.
  * Roads, nalas and farm buildings are what OSM and SRTM show. The gaothan along MDR 3 is modelled on photos of
- * the village; its plots are approximate (docs/vinchure/village-env/PLACEMENT.md). Neighbours are labels only.
+ * the village; its plots are approximate (docs/vinchure/village-env/PLACEMENT.md). Its neighbours are planned in villages.ts.
  */
 export const VINCHURE: RegionDef = {
-  region: new RealRegion(DATA, "vinchure"),
+  region: new RealRegion(DATA, "vinchure", VILLAGES),
   divide: { x: 4430, halfW: 450, height: 175, passZ: 1900, passHalfW: 650, passHeight: 40 },
   connector: {
     name: "Selbari Khind Road",
@@ -35,7 +36,12 @@ export const VINCHURE: RegionDef = {
     ],
   },
   guide: { home: "vinchure", via: ["selbari-khind", "kandhane"], beyond: "Satana" },
-  extraPlaces: [{ id: "selbari-khind", name: "Selbari Khind", kind: "viewpoint", x: 4430, z: 1900, r: 110 }],
-  programs: { vinchure: GAOTHAN, kandhane: [], joran: [], vatar: [], dongrej: [], nikwel: [] },
+  extraPlaces: [
+    { id: "selbari-khind", name: "Selbari Khind", kind: "viewpoint", x: 4430, z: 1900, r: 110 },
+    // On OpenStreetMap inside this window, but not among the baked census places.
+    { id: "virgaon", name: "Virgaon", marathi: "विरगाव", kind: "village", x: 10333.8, z: -2319.9, r: 190 },
+  ],
+  programs: { vinchure: GAOTHAN },
+  villages: VILLAGES,
   services: [{ id: "devrai-vinchure", name: "Baglan Local", stops: ["devrai", "vinchure"] }],
 };

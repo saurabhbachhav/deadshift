@@ -1,9 +1,11 @@
-import { mulberry32 } from "../core/noise";
+import { clamp, mulberry32 } from "../core/noise";
 import { newHit, type Road, type RoadNet, SPACING, STRUCT_NONE } from "../roads/network";
-import { nalaAt, REGIONS, regionProgram } from "../regions/registry";
+import { nalaAt, REGIONS, regionProgram, regionVillage } from "../regions/registry";
+import type { TileName } from "./kit/atlas";
 import { RURAL_FOOTPRINTS } from "./kit/ruralFootprints";
 import { PLACES, type Place, SEA_LEVEL, WORLD } from "./layout";
 import { riverAt } from "./rivers";
+import { layVillage, type PlotRequest } from "./villages";
 
 /** Mirrors world/kit FOOTPRINTS (kept here so the terrain worker need not load three); a test keeps them equal. */
 export const SITE_FOOTPRINTS = {
@@ -36,6 +38,10 @@ export interface Site {
   /** Road and sample the front faces, for stops and pumps. */
   road: number;
   i: number;
+  /** Electric poles: offset to the pole the wires run to. */
+  wire?: readonly [number, number, number];
+  /** Name boards: the atlas tile lettered on them. */
+  label?: TileName;
 }
 
 /** Land height as the buildings see it (carved terrain). */
@@ -73,6 +79,30 @@ const MAX_FALL = 4;
 const JUNCTION_CLEAR = 18;
 /** Width of the cut/fill blend around a pad. */
 export const PAD_BLEND = 7;
+/** Village floors within this many metres of each other differ by at most a step. */
+const NEIGHBOUR_REACH = 5;
+const NEIGHBOUR_STEP = 0.7;
+
+type Plot = Pick<Site, "kind" | "x" | "z" | "rot">;
+
+const siteSeed = (x: number, z: number) => (Math.imul(Math.round(x * 7), 73856093) ^ Math.imul(Math.round(z * 7), 19349663)) >>> 0;
+
+/** Whether two footprints come within `gap` metres (separating-axis test on the turned rectangles). */
+export function overlaps(a: Plot, b: Plot, gap: number): boolean {
+  const fa = SITE_FOOTPRINTS[a.kind];
+  const fb = SITE_FOOTPRINTS[b.kind];
+  const [dx, dz] = [b.x - a.x, b.z - a.z];
+  const turn = a.rot - b.rot;
+  const [c, s] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+  const across = (p: Plot) => Math.abs(Math.cos(p.rot) * dx - Math.sin(p.rot) * dz);
+  const along = (p: Plot) => Math.abs(Math.sin(p.rot) * dx + Math.cos(p.rot) * dz);
+  return (
+    across(a) < fa.halfW + gap + c * fb.halfW + s * fb.halfD &&
+    along(a) < fa.halfD + gap + s * fb.halfW + c * fb.halfD &&
+    across(b) < fb.halfW + gap + c * fa.halfW + s * fa.halfD &&
+    along(b) < fb.halfD + gap + s * fa.halfW + c * fa.halfD
+  );
+}
 
 function footprintCorners(s: { kind: SiteKind; x: number; z: number; rot: number }, pad = 0): [number, number][] {
   const f = SITE_FOOTPRINTS[s.kind];
@@ -105,6 +135,7 @@ export class Settlements {
       }
     }
     for (const p of PLACES) {
+      if (regionVillage(p.id)) continue;
       const program = regionProgram(p.id) ?? PROGRAM[p.kind];
       if (program) this.settle(p, program);
     }
@@ -123,6 +154,9 @@ export class Settlements {
         this.tryAt(f.len > 11 ? "kandaChaal" : "ruralHouse", f.x, f.z, f.rot - Math.PI / 2, `farm:${region.data.id}`);
       }
     }
+    // After the mapped farms, so real buildings keep their ground.
+    for (const { villages } of REGIONS)
+      for (const spec of villages) layVillage(spec, net, SITE_FOOTPRINTS, (plot) => this.tryVillagePlot(plot, spec.id));
   }
 
   private settle(p: Place, program: SiteKind[]) {
@@ -180,29 +214,49 @@ export class Settlements {
 
   private tryPlot(kind: SiteKind, x: number, z: number, rot: number, y: number, place: string, road: number, i: number): boolean {
     const f = SITE_FOOTPRINTS[kind];
+    const range = this.plotRange(kind, x, z, rot);
+    if (!range || range.hi - y > MAX_FALL || y - range.lo > MAX_FALL) return false;
+    const radius = Math.hypot(f.halfW, f.halfD) + 1.5;
+    if (this.near(x, z, radius + 9).some((s) => Math.hypot(s.x - x, s.z - z) < radius + Math.hypot(SITE_FOOTPRINTS[s.kind].halfW, SITE_FOOTPRINTS[s.kind].halfD) + 1.5)) return false;
+    this.add({ kind, x, z, y, rot, seed: siteSeed(x, z), place, road, i });
+    return true;
+  }
+
+  /** A plot in a planned village: neighbours may stand as close as its gap, and floors beside each other step gently. */
+  private tryVillagePlot({ kind, x, z, rot, y, road, i, gap, label }: PlotRequest, place: string): Site | null {
+    const range = this.plotRange(kind, x, z, rot);
+    if (!range) return null;
+    const plot = { kind, x, z, rot };
+    const around = this.near(x, z, 24);
+    if (around.some((s) => overlaps(plot, s, gap))) return null;
+    let floor = y ?? (range.lo + range.hi) / 2 + 0.15;
+    for (const s of around) if (overlaps(plot, s, NEIGHBOUR_REACH)) floor = clamp(floor, s.y - NEIGHBOUR_STEP, s.y + NEIGHBOUR_STEP);
+    if (range.hi - floor > MAX_FALL || floor - range.lo > MAX_FALL) return null;
+    const site: Site = { kind, x, z, y: floor, rot, seed: siteSeed(x, z), place, road, i, label };
+    this.add(site);
+    return site;
+  }
+
+  /** Lowest and highest ground on a plot, or null if it touches a road, junction, river, nala or the world's edge. */
+  private plotRange(kind: SiteKind, x: number, z: number, rot: number): { lo: number; hi: number } | null {
     const site = { kind, x, z, rot };
-    if (x < WORLD.minX + 60 || x > WORLD.maxX - 60 || z < WORLD.minZ + 60 || z > WORLD.maxZ - 60) return false;
+    if (x < WORLD.minX + 60 || x > WORLD.maxX - 60 || z < WORLD.minZ + 60 || z > WORLD.maxZ - 60) return null;
     const corners = footprintCorners(site, 1.2);
     let lo = Infinity;
     let hi = -Infinity;
     for (const [cx, cz] of corners) {
-      if (this.junctions.some((j) => Math.hypot(j.x - cx, j.z - cz) < JUNCTION_CLEAR)) return false;
+      if (this.junctions.some((j) => Math.hypot(j.x - cx, j.z - cz) < JUNCTION_CLEAR)) return null;
       const near = this.net.nearest(cx, cz, 30, hit);
-      if (near && near.dist < near.road.flat + 0.8) return false;
+      if (near && near.dist < near.road.flat + 0.8) return null;
       const river = riverAt(cx, cz);
-      if (river && river.d < river.halfW + 6) return false;
+      if (river && river.d < river.halfW + 6) return null;
       const nala = nalaAt(cx, cz);
-      if (nala && nala.d < nala.hw + 8) return false;
+      if (nala && nala.d < nala.hw + 8) return null;
       const y = this.ground.height(cx, cz);
       lo = Math.min(lo, y);
       hi = Math.max(hi, y);
     }
-    if (hi - y > MAX_FALL || y - lo > MAX_FALL || lo < SEA_LEVEL + 1.5) return false;
-    const radius = Math.hypot(f.halfW, f.halfD) + 1.5;
-    if (this.near(x, z, radius + 9).some((s) => Math.hypot(s.x - x, s.z - z) < radius + Math.hypot(SITE_FOOTPRINTS[s.kind].halfW, SITE_FOOTPRINTS[s.kind].halfD) + 1.5)) return false;
-    const seed = (Math.imul(Math.round(x * 7), 73856093) ^ Math.imul(Math.round(z * 7), 19349663)) >>> 0;
-    this.add({ kind, x, z, y, rot, seed, place, road, i });
-    return true;
+    return lo < SEA_LEVEL + 1.5 ? null : { lo, hi };
   }
 
   private add(s: Site) {

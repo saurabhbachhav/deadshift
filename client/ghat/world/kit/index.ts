@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mulberry32 } from "../../core/noise";
-import { getAtlas } from "./atlas";
-import { ATLAS, Builder } from "./builder";
+import { getAtlas, type TileName } from "./atlas";
+import { ATLAS, Builder, type Vec3 } from "./builder";
 import { BUILDERS, KIND_INDEX, type BuildingKind } from "./buildings";
 
 export { FOOTPRINTS, type BuildingKind } from "./buildings";
@@ -17,12 +17,18 @@ export interface Placement {
   rot: number;
   /** Variant seed: colours, roof type, sign text, details. */
   seed: number;
+  /** World offset to the pole this one's wires run to. */
+  wire?: Vec3;
+  /** Atlas tile lettered on a name board. */
+  label?: TileName;
 }
 
 export interface KitBatch {
   group: THREE.Group;
   /** 0 = day .. 1 = night: windows, signs and tube lights glow at night. */
   setNight(n: number): void;
+  /** Draws the batch only while some of it is within `far` metres (the fog hides the rest anyway). */
+  cull(eye: THREE.Vector3, far: number): void;
   dispose(): void;
 }
 
@@ -46,6 +52,12 @@ function createMaterials(): THREE.MeshStandardMaterial[] {
   ];
 }
 
+function toLocal([dx, dy, dz]: Vec3, rot: number): Vec3 {
+  const c = Math.cos(rot);
+  const s = Math.sin(rot);
+  return [c * dx - s * dz, dy, s * dx + c * dz];
+}
+
 /** Builds many placements into a handful of merged meshes (by material). */
 export function buildKitBatch(placements: Placement[], opts: { shadows: boolean }): KitBatch {
   const builder = new Builder();
@@ -57,6 +69,8 @@ export function buildKitBatch(placements: Placement[], opts: { shadows: boolean 
   for (const placement of placements) {
     base.compose(position.set(placement.x, placement.y, placement.z), rotation.setFromAxisAngle(up, placement.rot), unitScale);
     builder.begin(base, mulberry32(placement.seed ^ Math.imul(KIND_INDEX[placement.kind] + 1, 0x9e3779b1)));
+    builder.wire = placement.wire ? toLocal(placement.wire, placement.rot) : null;
+    builder.label = placement.label ?? null;
     BUILDERS[placement.kind](builder);
   }
 
@@ -75,10 +89,14 @@ export function buildKitBatch(placements: Placement[], opts: { shadows: boolean 
   });
 
   const atlasMaterial = materials[ATLAS];
+  const bounds = new THREE.Box3().setFromObject(group).getBoundingSphere(new THREE.Sphere());
   return {
     group,
     setNight(n: number) {
       if (atlasMaterial.emissiveMap) atlasMaterial.emissiveIntensity = THREE.MathUtils.clamp(n, 0, 1) * NIGHT_EMISSIVE;
+    },
+    cull(eye: THREE.Vector3, far: number) {
+      group.visible = bounds.distanceToPoint(eye) < far;
     },
     dispose() {
       meshes.forEach((mesh) => mesh.geometry.dispose());

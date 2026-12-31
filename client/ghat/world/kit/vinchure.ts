@@ -31,7 +31,7 @@ const TIN_GREY = 0x767c80;
 const TIN_GREEN = 0x4a8874;
 
 /** Covers a wall face with repeats of a square texture tile; (x, y0) is the face's bottom centre. */
-function clad(b: Builder, tile: TileName, x: number, y0: number, z: number, width: number, height: number, ry = 0, tileSize = 1.6): void {
+export function clad(b: Builder, tile: TileName, x: number, y0: number, z: number, width: number, height: number, ry = 0, tileSize = 1.6): void {
   const columns = Math.max(1, Math.round(width / tileSize));
   const rows = Math.max(1, Math.round(height / tileSize));
   b.push(x, y0, z, ry);
@@ -41,7 +41,7 @@ function clad(b: Builder, tile: TileName, x: number, y0: number, z: number, widt
 }
 
 /** Solid box with all four sides clad in one texture tile. */
-function cladBlock(b: Builder, tile: TileName, paint: Paint, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, tileSize = 1.6): void {
+export function cladBlock(b: Builder, tile: TileName, paint: Paint, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, tileSize = 1.6): void {
   b.block(VCOL, paint, x0, x1, y0, y1, z0, z1, 0.8);
   const [cx, cz] = [(x0 + x1) / 2, (z0 + z1) / 2];
   clad(b, tile, cx, y0, z1, x1 - x0, y1 - y0, 0, tileSize);

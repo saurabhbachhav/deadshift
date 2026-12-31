@@ -1,8 +1,9 @@
-import { fbm, smoothstep } from "../core/noise";
+import { clamp, fbm, smoothstep } from "../core/noise";
 import type { RoadDef } from "../roads/network";
 import type { ServiceDef } from "../systems/services";
 import type { Place } from "../world/layout";
 import type { SiteKind } from "../world/settlements";
+import type { VillageSpec } from "../world/villages";
 import { type Field, type NalaHit, RealRegion } from "./region";
 import { VINCHURE } from "./vinchure";
 
@@ -20,12 +21,17 @@ export interface RegionDef {
   extraPlaces: Place[];
   /** Buildings per place id, nearest the centre first. */
   programs: Record<string, SiteKind[]>;
+  /** Villages with a plan of their own; each stands at its plan's centre rather than at its census point. */
+  villages: VillageSpec[];
   services: ServiceDef[];
   /** Guide signs from the connector's junction to `home`; `via` places are signed at the first junction, `beyond` is named without a distance. */
   guide: { home: string; via: string[]; beyond?: string };
 }
 
 export const REGIONS: RegionDef[] = [VINCHURE];
+
+/** Where a footpath's bare earth ends, from its middle. */
+const LANE_EDGE = 5;
 
 /** Largest x any region (plus its rim margin) needs; the world grows east to fit. */
 export function regionsMaxX(base: number): number {
@@ -67,11 +73,41 @@ export function dryness(x: number, z: number): number {
 
 const HOMES = REGIONS.flatMap((r) => r.region.data.places.filter((p) => p.id === r.guide.home));
 
-/** 1 in the built-up lanes of a region's home village, fading to 0 in the fields around it. */
+/** Each planned village with a circle round everything it touches. */
+const PLANNED = REGIONS.flatMap((r) => r.villages).map((spec) => ({
+  spec,
+  reach: Math.max(...spec.earth.map(([x, z, r]) => Math.hypot(x - spec.x, z - spec.z) + earthEdge(r)), ...spec.lanes.flat().map(([x, z]) => Math.hypot(x - spec.x, z - spec.z) + LANE_EDGE)),
+}));
+
+function earthEdge(r: number): number {
+  return r * 1.4 + 8;
+}
+
+/** 1 in the built-up lanes of a village, fading to 0 in the fields around it. */
 export function gaothanWeight(x: number, z: number): number {
   let best = 0;
   for (const p of HOMES) best = Math.max(best, 1 - smoothstep(190, 290, Math.hypot(x - p.x, z - p.z)));
+  for (const { spec, reach } of PLANNED) {
+    if (Math.hypot(x - spec.x, z - spec.z) > reach) continue;
+    for (const [ex, ez, r] of spec.earth) best = Math.max(best, 1 - smoothstep(r, earthEdge(r), Math.hypot(x - ex, z - ez)));
+  }
   return best;
+}
+
+/** 1 on a village footpath, 0 off it. */
+export function laneWeight(x: number, z: number): number {
+  let nearest = Infinity;
+  for (const { spec, reach } of PLANNED) {
+    if (Math.hypot(x - spec.x, z - spec.z) > reach) continue;
+    for (const lane of spec.lanes)
+      for (let k = 1; k < lane.length; k++) {
+        const [ax, az] = lane[k - 1];
+        const [dx, dz] = [lane[k][0] - ax, lane[k][1] - az];
+        const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+        nearest = Math.min(nearest, Math.hypot(x - ax - dx * t, z - az - dz * t));
+      }
+  }
+  return 1 - smoothstep(2.2, LANE_EDGE, nearest);
 }
 
 export function regionAt(x: number, z: number): RealRegion | null {
@@ -94,7 +130,10 @@ export function fieldAt(x: number, z: number): Field | null {
 
 export function regionPlaces(): Place[] {
   return REGIONS.flatMap((r) => [
-    ...r.region.data.places.map((p): Place => ({ id: p.id, name: p.name, marathi: p.marathi, kind: p.kind, x: p.x, z: p.z, r: p.kind === "town" ? 240 : 190 })),
+    ...r.region.data.places.map((p): Place => {
+      const { x, z } = r.villages.find((v) => v.id === p.id) ?? p;
+      return { id: p.id, name: p.name, marathi: p.marathi, kind: p.kind, x, z, r: p.kind === "town" ? 240 : 190 };
+    }),
     ...r.extraPlaces,
   ]);
 }
@@ -102,6 +141,10 @@ export function regionPlaces(): Place[] {
 export function regionProgram(placeId: string): SiteKind[] | undefined {
   for (const r of REGIONS) if (r.programs[placeId]) return r.programs[placeId];
   return undefined;
+}
+
+export function regionVillage(placeId: string): VillageSpec | undefined {
+  return PLANNED.find(({ spec }) => spec.id === placeId)?.spec;
 }
 
 export function regionServices(): ServiceDef[] {
