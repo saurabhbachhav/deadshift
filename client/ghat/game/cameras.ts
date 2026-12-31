@@ -28,6 +28,8 @@ const e1 = new THREE.Euler(0, 0, 0, "YXZ");
 /** Chase, cab, bumper and orbit views with mouse look; the chase camera never clips into hills. */
 export class CameraRig {
   mode: CameraMode = "chase";
+  /** Chase field of view at rest; the cab views sit a little wider. */
+  baseFov = 58;
   /** Mouse look offsets, in radians. */
   private lookYaw = 0;
   private lookPitch = 0;
@@ -130,7 +132,7 @@ export class CameraRig {
       // Cameras look down −z; the bus faces +z.
       e1.set(this.lookPitch, Math.PI + this.lookYaw, 0);
       cam.quaternion.copy(root.quaternion).multiply(q1.setFromEuler(e1));
-      const fov = this.mode === "driver" ? 68 : 62;
+      const fov = this.baseFov + (this.mode === "driver" ? 10 : 4);
       if (cam.fov !== fov) {
         cam.fov = fov;
         cam.updateProjectionMatrix();
@@ -193,7 +195,7 @@ export class CameraRig {
     this.pos.y = Math.min(this.pos.y, this.space.ceiling(this.pos.x, this.pos.z, focus.y) - 0.6);
     cam.position.copy(this.pos);
     cam.lookAt(this.aim);
-    const fov = 58 + Math.min(10, t.speed * 0.25);
+    const fov = this.baseFov + (this.mode === "orbit" ? 0 : Math.min(10, t.speed * 0.25));
     if (Math.abs(cam.fov - fov) > 0.05) {
       cam.fov += (fov - cam.fov) * Math.min(1, dt * 3);
       cam.updateProjectionMatrix();

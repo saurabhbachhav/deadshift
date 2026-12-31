@@ -2,7 +2,16 @@ import * as THREE from "three";
 import type { AmbientState } from "../audio/ambient";
 import { BusAudio } from "../audio/busAudio";
 import { clamp, smoothstep } from "../core/noise";
-import { PRESETS, type CameraMode, type Settings } from "../core/settings";
+import { PRESETS, TRAFFIC_COUNT, type CameraMode, type Settings } from "../core/settings";
+import { Career, rupees } from "../systems/career";
+import { burnRate, engineHealth, impactDamage, refuelStep, repairStep, TANK_L, TOW_FEE, TOW_LITRES } from "../systems/care";
+import { buildDepots, type Depot, nearestDepot } from "../systems/depots";
+import { Police, PoliceView } from "../systems/police";
+import { buildServices, CAPACITY, type Service, Trip } from "../systems/services";
+import { type Contact, TrafficSim, TrafficView } from "../systems/traffic";
+import { drawPoi, drawTarget, type Poi } from "../ui/poi";
+import { MAIN_ONLY_LAYER, Mirrors } from "./mirrors";
+import { download, type PhotoFilter, snapshot } from "./photo";
 import { Atmosphere } from "../env/atmosphere";
 import { BusPost } from "../env/post";
 import { Clouds } from "../env/sky/clouds";
@@ -48,6 +57,25 @@ export interface HudState {
   lights: boolean;
   indicator: number;
   fps: number;
+  money: number;
+  route: RouteHud | null;
+  /** What to do here, e.g. refuelling progress or a tow offer. */
+  prompt: string | null;
+}
+
+export interface RouteHud {
+  name: string;
+  next: string;
+  /** Straight-line distance to the next stand, metres. */
+  dist: number;
+  stop: number;
+  stops: number;
+  aboard: number;
+  capacity: number;
+  waiting: number;
+  comfort: number;
+  boarding: boolean;
+  earned: number;
 }
 
 export interface GameCallbacks {
@@ -57,6 +85,7 @@ export interface GameCallbacks {
   onToast(text: string): void;
   onPauseRequest(): void;
   onMapRequest(): void;
+  onPhotoRequest(): void;
   onFatal(message: string): void;
 }
 
@@ -114,6 +143,27 @@ export class GhatGame {
   private resizeObs: ResizeObserver;
   private impactCool = 0;
   private velocity = new THREE.Vector3();
+  readonly career = new Career();
+  depots: Depot[] = [];
+  services: Service[] = [];
+  pois: Poi[] = [];
+  trip: Trip | null = null;
+  private police: Police | null = null;
+  private policeView: PoliceView | null = null;
+  private traffic: TrafficSim | null = null;
+  private trafficView: TrafficView | null = null;
+  private contacts: Contact[] = [];
+  private mirrors: Mirrors | null = null;
+  private mirrorsLive = false;
+  private photo = false;
+  private photoPrevMode: CameraMode = "chase";
+  private capture: { filter: PhotoFilter; resolve: (ok: boolean) => void } | null = null;
+  private servicing: { depot: Depot; wait: number; litres: number; repaired: number; cost: number } | null = null;
+  private prompt: string | null = null;
+  private discoverTimer = 0;
+  private prevV = [0, 0, 0];
+  private accLong = 0;
+  private accLat = 0;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -162,6 +212,8 @@ export class GhatGame {
     this.water = new WaterView(this.terrain, this.net);
     this.scene.add(this.water.group);
     this.grass = new Grass(grassGround(this.terrain), this.grassOptions());
+    this.grass.object.traverse((o) => o.layers.set(MAIN_ONLY_LAYER));
+    this.camera.layers.enable(MAIN_ONLY_LAYER);
     this.scene.add(this.grass.object);
     this.clouds = new Clouds((x, z) => this.terrain.height(x, z));
     this.scene.add(this.clouds.group);
@@ -178,13 +230,27 @@ export class GhatGame {
       this.scene.add(batch.group);
     }
 
+    this.depots = buildDepots(this.terrain.settlements.sites, this.net);
+    this.services = buildServices(this.depots);
+    this.pois = this.depots.map((d) => ({ kind: d.kind, name: d.name, x: d.x, z: d.z }));
+    this.police = new Police(this.depots);
+    this.policeView = new PoliceView(this.police, this.net, this.settings.shadows);
+    this.scene.add(this.policeView.group);
+    this.traffic = new TrafficSim(this.net);
+    this.traffic.zones = this.police.zones();
+    this.trafficView = new TrafficView(this.settings.shadows);
+    this.scene.add(this.trafficView.group);
+    this.mirrors = new Mirrors(this.renderer, this.scene);
+
     this.bus = new BusPhysics(this.terrain, colliders);
     this.bus.mode = this.settings.transmission;
     this.model = new BusModel({ shadows: this.settings.shadows });
     this.scene.add(this.model.root);
     this.spawn();
+    this.traffic.setCount(TRAFFIC_COUNT[this.settings.traffic], this.bus.p[0], this.bus.p[2]);
 
     this.rig = new CameraRig(this.camera, this.canvas, this.terrain, DRIVER_EYE, BUMPER_CAM);
+    this.rig.baseFov = this.settings.fov;
     this.syncModel(0);
     this.rig.update(0, this.cameraTarget());
 
@@ -279,6 +345,9 @@ export class GhatGame {
     this.grass?.setOptions(this.grassOptions());
     this.audio?.setAmbience(s.ambience);
     if (this.bus) this.bus.mode = s.transmission;
+    if (this.traffic && this.bus) this.traffic.setCount(TRAFFIC_COUNT[s.traffic], this.bus.p[0], this.bus.p[2]);
+    this.trafficView?.setShadows(s.shadows);
+    if (this.rig) this.rig.baseFov = s.fov;
     this.audio?.setVolumes({ master: s.master, engine: s.engine, music: s.music });
     this.audio?.setMusic(s.musicOn);
     this.resize();
@@ -330,9 +399,15 @@ export class GhatGame {
         break;
       }
       case "reset":
-        this.bus.resetToRoad(this.net);
+        if (this.settings.wear && this.career.data.bus.fuel < 0.5) this.tow();
+        else {
+          this.bus.resetToRoad(this.net);
+          this.cb.onToast("Back on the road");
+        }
         this.rig.snap();
-        this.cb.onToast("Back on the road");
+        break;
+      case "photo":
+        this.cb.onPhotoRequest();
         break;
       case "weather": {
         const order = ["clear", "rain", "fog"] as const;
@@ -364,6 +439,50 @@ export class GhatGame {
     this.handle("reset");
   }
 
+  startService(id: string) {
+    const s = this.services.find((q) => q.id === id);
+    if (!s) return;
+    this.trip = new Trip(s);
+    const first = s.stops[0];
+    this.cb.onToast(`${s.name} — head to ${first.name}`);
+  }
+
+  abandonService() {
+    if (!this.trip) return;
+    const left = this.trip.aboard.length;
+    this.trip = null;
+    this.cb.onToast(left ? `Service cancelled — ${left} passengers got off without paying` : "Service cancelled");
+  }
+
+  /** Photo mode: the world freezes and the camera orbits freely. */
+  setPhoto(on: boolean) {
+    if (on === this.photo || !this.rig) return;
+    this.photo = on;
+    if (on) {
+      this.photoPrevMode = this.rig.mode;
+      this.rig.setMode("orbit");
+      this.model.setView("exterior");
+    } else {
+      this.setCamera(this.photoPrevMode);
+    }
+  }
+
+  /** Save the next rendered frame as a PNG. */
+  takePhoto(filter: PhotoFilter): Promise<boolean> {
+    return new Promise((resolve) => {
+      this.capture = { filter, resolve };
+    });
+  }
+
+  setTimeOfDay(hours: number) {
+    this.atmosphere.setMode("day");
+    this.atmosphere.time = hours;
+  }
+
+  get timeOfDay() {
+    return this.atmosphere.time;
+  }
+
   get transmission() {
     return this.bus?.mode ?? this.settings.transmission;
   }
@@ -382,16 +501,22 @@ export class GhatGame {
     }
 
     for (const a of this.input.drain()) {
-      if (a === "pause" || a === "map" || !this.paused) this.handle(a);
+      if (a === "pause" || a === "map" || a === "photo" || !this.paused) this.handle(a);
     }
 
     const bus = this.bus;
     const ctl = this.input.read(dt, bus.kmh);
+    // Hill hold: stopped with no pedals pressed, the bus stays put (stands and pumps sit on gradients).
+    if (ctl.throttle === 0 && ctl.brake === 0 && Math.abs(bus.speed) < 0.4) ctl.handbrake = true;
+    const care = this.career.data.bus;
+    const wear = this.settings.wear;
     if (!this.paused && this.started) {
       this.time += dt;
       this.acc += dt;
       let n = 0;
       bus.wet = this.atmosphere.wet;
+      if (wear && care.fuel <= 0) ctl.throttle = 0;
+      bus.engineHealth = wear ? engineHealth(care.damage) : 1;
       while (this.acc >= STEP && n < MAX_STEPS) {
         const ev = bus.step(ctl, STEP);
         this.acc -= STEP;
@@ -399,8 +524,11 @@ export class GhatGame {
         if (ev.shift !== 0) this.audio?.shift(ev.shift > 0);
         if (ev.impact > 0.4 && this.impactCool <= 0) {
           this.audio?.bump(Math.min(1, ev.impact / 3));
+          if (ev.impact > 2.5) this.career.stats.crashes++;
           this.impactCool = 0.25;
         }
+        if (wear) care.damage = Math.min(1, care.damage + impactDamage(ev.impact));
+        if (ev.impact > 0.8) this.trip?.jolt(ev.impact * 4);
       }
       if (n === MAX_STEPS) this.acc = 0;
       this.impactCool -= dt;
@@ -409,7 +537,10 @@ export class GhatGame {
         if (ctl.horn) this.audio?.hornOn();
         else this.audio?.hornOff();
       }
+      this.gameplay(dt);
     }
+    this.trafficView?.update(this.traffic!, this.atmosphere.night);
+    this.policeView?.update(dt);
 
     this.syncModel(dt);
     this.rig.update(dt, this.cameraTarget());
@@ -427,7 +558,22 @@ export class GhatGame {
     for (const k of this.kits) k.setNight(this.atmosphere.night);
     this.water?.update(dt, cam, this.atmosphere.night);
     this.grass?.update(this.camera, dt, 0.25 + this.atmosphere.rain * 0.6, this.atmosphere.wet);
+    const wantMirrors = this.settings.mirrors && this.rig.mode === "driver" && !this.photo;
+    if (wantMirrors !== this.mirrorsLive && this.mirrors) {
+      this.mirrorsLive = wantMirrors;
+      this.model.setMirrorTextures(wantMirrors ? this.mirrors.textures[0] : null, wantMirrors ? this.mirrors.textures[1] : null);
+    }
+    if (wantMirrors) this.mirrors?.update(this.model.root);
     this.post.render(0);
+    if (this.capture) {
+      const c = this.capture;
+      this.capture = null;
+      const h = this.hud();
+      const shot = snapshot(this.canvas, c.filter, `Ghat Express · ${h.place ?? h.road ?? "Sahyadri"}`);
+      this.career.stats.photos++;
+      this.career.touch();
+      void download(shot, `ghat-express-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.png`).then(c.resolve);
+    }
 
     this.audio?.update({
       dt,
@@ -443,6 +589,7 @@ export class GhatGame {
     });
     if (this.audio) this.audio.updateWorld(this.ambientState(dt));
 
+    this.career.tick(dt);
     this.drawMinimap();
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) {
@@ -450,6 +597,165 @@ export class GhatGame {
       this.cb.onHud(this.hud());
     }
   };
+
+  /** Fuel, comfort, traffic, police, the running service, pumps and garages, discoveries. */
+  private gameplay(dt: number) {
+    const bus = this.bus;
+    const care = this.career.data.bus;
+    const stats = this.career.stats;
+    const wear = this.settings.wear;
+    const x = bus.p[0];
+    const z = bus.p[2];
+    const kmh = bus.kmh;
+    stats.distanceKm += (Math.abs(bus.speed) * dt) / 1000;
+    stats.driveSeconds += dt;
+    stats.topKmh = Math.max(stats.topKmh, kmh);
+
+    if (wear && care.fuel > 0) {
+      const l = Math.min(care.fuel, burnRate(bus.load, bus.rpm) * dt);
+      care.fuel -= l;
+      stats.fuelLitres += l;
+      if (care.fuel <= 0) this.cb.onToast("Out of diesel — coast to a stop and press R for a tow");
+      else if (care.fuel < TANK_L * 0.1 && care.fuel + l >= TANK_L * 0.1) this.cb.onToast("Fuel low — find a petrol pump (P on the map)");
+    }
+
+    // Passengers feel hard braking, sharp swerves and knocks.
+    const fx = Math.sin(bus.yaw);
+    const fz = Math.cos(bus.yaw);
+    const ax = (bus.v[0] - this.prevV[0]) / Math.max(dt, 1e-3);
+    const az = (bus.v[2] - this.prevV[2]) / Math.max(dt, 1e-3);
+    const k = Math.min(1, dt * 6);
+    this.accLong += (ax * fx + az * fz - this.accLong) * k;
+    this.accLat += (ax * fz - az * fx - this.accLat) * k;
+    this.prevV = [bus.v[0], bus.v[1], bus.v[2]];
+    const harsh = Math.max(0, Math.abs(this.accLong) - 4) + Math.max(0, Math.abs(this.accLat) - 3.5);
+    this.trip?.jolt(harsh * dt * 5);
+
+    if (this.traffic) {
+      this.traffic.update(dt, { p: bus.p, v: bus.v, yaw: bus.yaw, mass: SPEC.mass }, x, z, this.contacts);
+      for (const c of this.contacts) {
+        this.audio?.bump(Math.min(1, c.speed / 8));
+        if (wear) care.damage = Math.min(1, care.damage + impactDamage(c.speed * 0.5));
+        stats.crashes++;
+        this.trip?.jolt(12);
+        const what = c.vehicle.kind === "auto" ? "an auto rickshaw" : c.vehicle.kind === "truck" ? "a truck" : c.vehicle.kind === "jeep" ? "a jeep" : "a car";
+        this.cb.onToast(`You hit ${what} — drive carefully`);
+      }
+      this.contacts.length = 0;
+    }
+
+    for (const v of this.police?.update(dt, x, z, kmh, wear ? care.damage : 0) ?? []) {
+      if (v.fine > 0) this.career.pay(-v.fine, "fine");
+      this.cb.onToast(v.message);
+    }
+
+    if (this.trip) {
+      const t = this.trip.update(dt, { x, z, kmh });
+      if (t.messages.length) this.cb.onToast(t.messages[t.messages.length - 1]);
+      if (t.fares > 0) this.career.pay(t.fares, "fare");
+      stats.passengers += t.alighted;
+      if (t.finished) {
+        if (t.finished.bonus > 0) this.career.pay(t.finished.bonus, "fare");
+        stats.trips++;
+        this.cb.onToast(`Trip complete — fares ${rupees(this.trip.earned)}, comfort bonus ${rupees(t.finished.bonus)} (${Math.round(t.finished.comfort)}% comfort)`);
+        this.trip = null;
+      }
+    }
+
+    this.serviceStations(dt, x, z, kmh);
+
+    this.discoverTimer -= dt;
+    if (this.discoverTimer <= 0) {
+      this.discoverTimer = 0.5;
+      const places = allPlaces();
+      for (const p of places) {
+        if (Math.hypot(p.x - x, p.z - z) < p.r && this.career.discover(p.id)) {
+          this.cb.onToast(`Discovered ${p.name} · ${this.career.data.discovered.length}/${places.length} places`);
+        }
+      }
+    }
+    this.career.touch();
+  }
+
+  /** Stop at a pump or garage to refuel or repair; the bill comes out of the day's fares. */
+  private serviceStations(dt: number, x: number, z: number, kmh: number) {
+    this.prompt = null;
+    const care = this.career.data.bus;
+    if (!this.settings.wear) {
+      this.servicing = null;
+      return;
+    }
+    if (care.fuel < 0.5 && kmh < 1) this.prompt = `Out of diesel — press R for a tow to the nearest pump (${rupees(TOW_FEE)})`;
+    let near: Depot | null = null;
+    for (const d of this.depots) {
+      if ((d.kind === "pump" || d.kind === "garage") && Math.hypot(d.x - x, d.z - z) < 16) near = d;
+    }
+    if (!near || kmh > 2) {
+      this.servicing = null;
+      if (near) this.prompt = near.kind === "pump" ? "Stop here to refuel" : "Stop here to repair the bus";
+      return;
+    }
+    if (!this.servicing || this.servicing.depot !== near) this.servicing = { depot: near, wait: 1, litres: 0, repaired: 0, cost: 0 };
+    const sv = this.servicing;
+    sv.wait -= dt;
+    if (sv.wait > 0) {
+      this.prompt = near.kind === "pump" ? "The pump attendant is coming…" : "The mechanic is coming…";
+      return;
+    }
+    const money = this.career.money;
+    if (near.kind === "pump") {
+      if (care.fuel >= TANK_L - 0.05 && sv.litres === 0) {
+        this.prompt = "The tank is already full";
+        return;
+      }
+      if (money <= 0 && sv.litres === 0) {
+        this.prompt = "You can't afford diesel — earn fares on a bus service first";
+        return;
+      }
+      const st = refuelStep(care, money, dt);
+      if (st.cost > 0) this.career.pay(-st.cost, "fuel");
+      sv.litres += st.litres;
+      sv.cost += st.cost;
+      this.prompt = !st.done
+        ? `Refuelling… ${Math.round(sv.litres)} L · ${rupees(sv.cost)}`
+        : care.fuel >= TANK_L - 0.05
+          ? `Tank full — ${Math.round(sv.litres)} L for ${rupees(sv.cost)}`
+          : `Out of money — ${Math.round(sv.litres)} L for ${rupees(sv.cost)}`;
+      return;
+    }
+    if (care.damage < 0.002 && sv.repaired === 0) {
+      this.prompt = "The bus is in good shape";
+      return;
+    }
+    if (money <= 0 && sv.repaired === 0) {
+      this.prompt = "You can't afford repairs — earn fares on a bus service first";
+      return;
+    }
+    const st = repairStep(care, money, dt);
+    if (st.cost > 0) this.career.pay(-st.cost, "repair");
+    sv.repaired += st.repaired;
+    sv.cost += st.cost;
+    this.prompt = !st.done
+      ? `Repairing… ${Math.round((1 - care.damage) * 100)}% · ${rupees(sv.cost)}`
+      : care.damage < 0.002
+        ? `Bus repaired for ${rupees(sv.cost)}`
+        : `Out of money — repaired for ${rupees(sv.cost)}`;
+  }
+
+  /** Out of diesel: a tow truck drops the bus at the nearest pump with a little in the tank. */
+  private tow() {
+    const near = nearestDepot(this.depots, "pump", this.bus.p[0], this.bus.p[2]);
+    if (!near) {
+      this.bus.resetToRoad(this.net);
+      return;
+    }
+    const d = near.d;
+    this.bus.place(d.x, d.z, d.h, d.y + 1);
+    const care = this.career.data.bus;
+    care.fuel = Math.max(care.fuel, TOW_LITRES);
+    this.career.pay(-TOW_FEE, "tow");
+    this.cb.onToast(`Towed to ${d.name} for ${rupees(TOW_FEE)} — ${TOW_LITRES} L in the tank`);
+  }
 
   private ambientState(dt: number): AmbientState {
     const cam = this.camera.position;
@@ -498,7 +804,7 @@ export class GhatGame {
       wheelY,
       speedKmh: bus.kmh,
       rpm: bus.rpm,
-      fuel: 1,
+      fuel: this.settings.wear ? this.career.data.bus.fuel / TANK_L : 1,
       gear,
       lights: this.lights || this.atmosphere.night > 0.85,
       braking: bus.braking,
@@ -506,7 +812,7 @@ export class GhatGame {
       indicator: this.hazards ? 2 : this.indicator,
       rain: this.atmosphere.rain,
       night: this.atmosphere.night,
-      damage: 0,
+      damage: this.settings.wear ? this.career.data.bus.damage : 0,
     });
   }
 
@@ -526,8 +832,8 @@ export class GhatGame {
       rpm: bus.rpm,
       gear: bus.gear === -1 ? "R" : bus.gear === 0 ? "N" : String(bus.gear),
       transmission: bus.mode,
-      fuel: 1,
-      damage: 0,
+      fuel: this.settings.wear ? this.career.data.bus.fuel / TANK_L : 1,
+      damage: this.settings.wear ? this.career.data.bus.damage : 0,
       heading: bus.yaw,
       x,
       z,
@@ -538,6 +844,28 @@ export class GhatGame {
       lights: this.lights,
       indicator: this.hazards ? 2 : this.indicator,
       fps: this.fps,
+      money: this.career.money,
+      route: this.routeHud(),
+      prompt: this.prompt,
+    };
+  }
+
+  private routeHud(): RouteHud | null {
+    const t = this.trip;
+    const stop = t?.stop;
+    if (!t || !stop) return null;
+    return {
+      name: t.service.name,
+      next: stop.name,
+      dist: Math.hypot(stop.x - this.bus.p[0], stop.z - this.bus.p[2]),
+      stop: t.next + 1,
+      stops: t.service.stops.length,
+      aboard: t.aboard.length,
+      capacity: CAPACITY,
+      waiting: t.waiting,
+      comfort: t.comfort,
+      boarding: t.phase === "boarding",
+      earned: t.earned,
     };
   }
 
@@ -583,6 +911,29 @@ export class GhatGame {
       1,
       true,
     );
+    const toMini = (x: number, z: number): [number, number] => {
+      const dx = (x - this.bus.p[0]) * ppm;
+      const dz = (z - this.bus.p[2]) * ppm;
+      return [cx + dx * cos - dz * sin, cy + dx * sin + dz * cos];
+    };
+    for (const p of this.pois) {
+      const [px, py] = toMini(p.x, p.z);
+      if (Math.hypot(px - size / 2, py - size / 2) < size / 2 - 8) drawPoi(ctx, px, py, p.kind, 0.85);
+    }
+    const stop = this.trip?.stop;
+    if (stop) {
+      // Pin the next stop to the rim when it's off the map.
+      let [px, py] = toMini(stop.x, stop.z);
+      const ex = px - size / 2;
+      const ey = py - size / 2;
+      const d = Math.hypot(ex, ey);
+      const rim = size / 2 - 14;
+      if (d > rim) {
+        px = size / 2 + (ex / d) * rim;
+        py = size / 2 + (ey / d) * rim;
+      }
+      drawTarget(ctx, px, py, this.time, 0.9);
+    }
     ctx.restore();
     // The bus arrow.
     ctx.save();
@@ -616,6 +967,10 @@ export class GhatGame {
     this.water?.dispose();
     this.grass?.dispose();
     this.clouds?.dispose();
+    this.trafficView?.dispose();
+    this.policeView?.dispose();
+    this.mirrors?.dispose();
+    this.career.save();
     this.model?.dispose();
     this.atmosphere.dispose();
     this.post.dispose();

@@ -56,6 +56,11 @@ const WAYSIDE: { road: string; at: number; kind: SiteKind }[] = [
   { road: "Old Kokan Ghat", at: 0.3, kind: "shrine" },
   { road: "Devrai Road", at: 0.5, kind: "garage" },
   { road: "Pimpalgaon Road", at: 0.55, kind: "shrine" },
+  { road: "Harnai Road", at: 0.6, kind: "petrolPump" },
+  { road: "Kasarwadi Road", at: 0.7, kind: "petrolPump" },
+  { road: "Ambeghat Ghat Road", at: 0.03, kind: "policeChowki" },
+  { road: "Kasarwadi Road", at: 0.2, kind: "policeChowki" },
+  { road: "Harnai Road", at: 0.35, kind: "policeChowki" },
 ];
 
 const hit = newHit();

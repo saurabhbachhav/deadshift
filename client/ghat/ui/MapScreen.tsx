@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { WORLD_HALF } from "../world/layout";
 import { allPlaces } from "../world/places";
 import { drawPlaces, MAP_PX, worldToMap } from "./mapImage";
+import { drawPoi, drawTarget, type Poi, POI_LEGEND } from "./poi";
 
 const LEGEND: [string, string][] = [
   ["#f4c64e", "Highway"],
@@ -13,7 +14,22 @@ const LEGEND: [string, string][] = [
 ];
 
 /** Full-screen map: drag to pan, wheel to zoom, centred on the bus when opened. */
-export default function MapScreen({ map, bus, onClose }: { map: HTMLCanvasElement; bus: { x: number; z: number; heading: number }; onClose: () => void }) {
+export default function MapScreen({
+  map,
+  bus,
+  pois,
+  target,
+  discovered,
+  onClose,
+}: {
+  map: HTMLCanvasElement;
+  bus: { x: number; z: number; heading: number };
+  pois: Poi[];
+  target: { x: number; z: number; name: string } | null;
+  discovered: string[];
+  onClose: () => void;
+}) {
+  const found = new Set(discovered);
   const ref = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState(() => ({ cx: bus.x, cz: bus.z, scale: 0.5 }));
   const drag = useRef<{ x: number; y: number } | null>(null);
@@ -37,6 +53,15 @@ export default function MapScreen({ map, bus, onClose }: { map: HTMLCanvasElemen
     const ppm = (MAP_PX / (WORLD_HALF * 2)) * view.scale;
     const toScreen = (x: number, z: number): [number, number] => [w / 2 + (x - view.cx) * ppm, h / 2 + (z - view.cz) * ppm];
     drawPlaces(ctx, toScreen, 1.2, true);
+    const iconScale = Math.max(0.9, Math.min(1.4, view.scale * 1.2));
+    for (const p of pois) {
+      const [px, py] = toScreen(p.x, p.z);
+      drawPoi(ctx, px, py, p.kind, iconScale);
+    }
+    if (target) {
+      const [tx, ty] = toScreen(target.x, target.z);
+      drawTarget(ctx, tx, ty, 0, 1.3);
+    }
     const [bx, by] = toScreen(bus.x, bus.z);
     ctx.save();
     ctx.translate(bx, by);
@@ -53,7 +78,7 @@ export default function MapScreen({ map, bus, onClose }: { map: HTMLCanvasElemen
     ctx.fill();
     ctx.stroke();
     ctx.restore();
-  }, [map, bus, view]);
+  }, [map, bus, view, pois, target]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -97,13 +122,31 @@ export default function MapScreen({ map, bus, onClose }: { map: HTMLCanvasElemen
               {l}
             </li>
           ))}
+          {POI_LEGEND.map((l) => (
+            <li key={l.kind}>
+              <i className="dot" style={{ background: l.fill }}>
+                {l.glyph}
+              </i>
+              {l.label}
+            </li>
+          ))}
         </ul>
-        <h3>Places</h3>
+        {target && (
+          <button type="button" className="gx-btn primary" onClick={() => setView((v) => ({ ...v, cx: target.x, cz: target.z, scale: Math.max(v.scale, 1) }))}>
+            Next stop: {target.name}
+          </button>
+        )}
+        <h3>
+          Places · {allPlaces().filter((p) => found.has(p.id)).length}/{allPlaces().length} discovered
+        </h3>
         <ul className="gx-places">
           {allPlaces().map((p) => (
-            <li key={p.id}>
+            <li key={p.id} className={found.has(p.id) ? "found" : ""}>
               <button type="button" onClick={() => setView((v) => ({ ...v, cx: p.x, cz: p.z, scale: Math.max(v.scale, 1) }))}>
-                <b>{p.name}</b>
+                <b>
+                  {found.has(p.id) ? "✓ " : ""}
+                  {p.name}
+                </b>
                 <span>{p.kind}</span>
               </button>
             </li>

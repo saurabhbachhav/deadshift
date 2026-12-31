@@ -1,6 +1,7 @@
 "use client";
 
 import type { HudState } from "../game/GhatGame";
+import { rupees } from "../systems/career";
 
 const SPEED_MAX = 100;
 const RPM_MAX = 2800;
@@ -87,10 +88,39 @@ function compass(heading: number) {
   return { bearing, name: names[Math.round(bearing / 45) % 8] };
 }
 
+function distance(m: number) {
+  return m < 950 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;
+}
+
+function RouteCard({ r }: { r: NonNullable<HudState["route"]> }) {
+  return (
+    <div className="gx-route">
+      <div className="gx-route-name">{r.name}</div>
+      <div className="gx-route-next">
+        <span>
+          Stop {r.stop}/{r.stops}
+        </span>
+        <b>{r.next}</b>
+        <em>{r.boarding ? (r.waiting > 0 ? `${r.waiting} boarding` : "Doors open") : distance(r.dist)}</em>
+      </div>
+      <div className="gx-route-meta">
+        <span>
+          Aboard {r.aboard}/{r.capacity}
+        </span>
+        <span className={r.comfort < 60 ? "bad" : ""}>Comfort {Math.round(r.comfort)}%</span>
+        <span>Fares {rupees(r.earned)}</span>
+      </div>
+    </div>
+  );
+}
+
 export default function Hud({ h, minimapRef, toast }: { h: HudState; minimapRef: (c: HTMLCanvasElement | null) => void; toast: string | null }) {
   const c = compass(h.heading);
   return (
     <div className="gx-hud">
+      {h.route && <RouteCard r={h.route} />}
+      <div className={h.money < 0 ? "gx-money bad" : "gx-money"}>{rupees(h.money)}</div>
+      {h.prompt && <div className="gx-prompt">{h.prompt}</div>}
       <div className="gx-location">
         {h.place && <div className="gx-place">{h.place}</div>}
         <div className="gx-road">{h.road ?? "Off road"}</div>

@@ -15,7 +15,18 @@ export interface Settings {
   musicOn: boolean;
   transmission: "auto" | "manual";
   showFps: boolean;
+  traffic: TrafficLevel;
+  /** Live side mirrors in the cab view. */
+  mirrors: boolean;
+  /** Fuel use and body damage. */
+  wear: boolean;
+  /** Chase camera field of view, degrees. */
+  fov: number;
+  showHud: boolean;
 }
+
+export type TrafficLevel = "off" | "light" | "normal" | "busy";
+export const TRAFFIC_COUNT: Record<TrafficLevel, number> = { off: 0, light: 10, normal: 20, busy: 34 };
 
 export interface QualityPreset {
   drawDistance: number;
@@ -55,6 +66,11 @@ export function defaultSettings(): Settings {
     musicOn: false,
     transmission: "auto",
     showFps: false,
+    traffic: "normal",
+    mirrors: true,
+    wear: true,
+    fov: 58,
+    showHud: true,
   };
 }
 
@@ -69,7 +85,12 @@ export function loadSettings(): Settings {
     const raw = localStorage.getItem(KEY);
     if (!raw) return base;
     const saved = JSON.parse(raw) as Partial<Settings>;
-    return { ...base, ...saved, quality: saved.quality && saved.quality in PRESETS ? saved.quality : base.quality };
+    return {
+      ...base,
+      ...saved,
+      quality: saved.quality && saved.quality in PRESETS ? saved.quality : base.quality,
+      traffic: saved.traffic && saved.traffic in TRAFFIC_COUNT ? saved.traffic : base.traffic,
+    };
   } catch {
     return base;
   }

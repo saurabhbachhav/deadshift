@@ -12,7 +12,8 @@ export const CONTROLS: [string, string][] = [
   ["C", "Change camera"],
   ["Drag · Wheel", "Look around · zoom"],
   ["F · N", "Weather · time of day"],
-  ["R", "Back onto the road"],
+  ["R", "Back onto the road · tow when out of diesel"],
+  ["P", "Photo mode"],
   ["M", "Map"],
   ["Esc", "Pause & settings"],
 ];

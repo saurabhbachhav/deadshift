@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadSettings, saveSettings, type Settings } from "../core/settings";
 import { GhatGame, type HudState } from "../game/GhatGame";
+import { filterCss, type PhotoFilter } from "../game/photo";
 import Hud from "./Hud";
 import MapScreen from "./MapScreen";
 import PauseMenu from "./PauseMenu";
+import PhotoMode from "./PhotoMode";
 import StartScreen from "./StartScreen";
 
-type Screen = "start" | "drive" | "pause" | "map";
+type Screen = "start" | "drive" | "pause" | "map" | "photo";
 
 export default function GhatApp() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -22,11 +24,21 @@ export default function GhatApp() {
   const [hud, setHud] = useState<HudState | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
+  const [filter, setFilter] = useState<PhotoFilter>("none");
+  const [photoTime, setPhotoTime] = useState(15.6);
 
   const go = useCallback((s: Screen) => {
+    const prev = screenRef.current;
     screenRef.current = s;
     setScreen(s);
-    gameRef.current?.setPaused(s !== "drive");
+    const game = gameRef.current;
+    game?.setPaused(s !== "drive");
+    if (s === "photo") {
+      game?.setPhoto(true);
+      if (game) setPhotoTime(game.timeOfDay);
+    } else if (prev === "photo") {
+      game?.setPhoto(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -41,7 +53,7 @@ export default function GhatApp() {
         onToast: (t) => {
           setToast(t);
           if (toastTimer.current) window.clearTimeout(toastTimer.current);
-          toastTimer.current = window.setTimeout(() => setToast(null), 2200);
+          toastTimer.current = window.setTimeout(() => setToast(null), 2800);
         },
         onPauseRequest: () => {
           const s = screenRef.current;
@@ -51,6 +63,11 @@ export default function GhatApp() {
         onMapRequest: () => {
           const s = screenRef.current;
           if (s === "drive" || s === "pause") go("map");
+        },
+        onPhotoRequest: () => {
+          const s = screenRef.current;
+          if (s === "drive") go("photo");
+          else if (s === "photo") go("drive");
         },
         onFatal: setError,
       });
@@ -84,25 +101,56 @@ export default function GhatApp() {
   const game = gameRef.current;
   return (
     <div className="gx-root">
-      <canvas ref={canvasRef} className="gx-canvas" tabIndex={0} onContextMenu={(e) => e.preventDefault()} />
-      {screen !== "start" && hud && (
+      <canvas
+        ref={canvasRef}
+        className="gx-canvas"
+        tabIndex={0}
+        onContextMenu={(e) => e.preventDefault()}
+        style={screen === "photo" && filter !== "none" ? { filter: filterCss(filter) } : undefined}
+      />
+      {screen !== "start" && screen !== "photo" && hud && settings.showHud && (
         <Hud h={hud} minimapRef={(c) => gameRef.current?.attachMinimap(c)} toast={toast} />
       )}
+      {screen !== "start" && screen !== "photo" && !settings.showHud && toast && <div className="gx-toast">{toast}</div>}
       {settings.showFps && hud && <div className="gx-fps">{Math.round(hud.fps)} fps</div>}
       {screen === "start" && <StartScreen progress={progress.p} label={progress.label} ready={ready} error={error} onStart={start} />}
-      {screen === "pause" && (
+      {screen === "pause" && game && (
         <PauseMenu
-          settings={{ ...settings, transmission: game?.transmission ?? settings.transmission }}
+          settings={{ ...settings, transmission: game.transmission }}
+          game={game}
           onChange={changeSettings}
           onResume={() => go("drive")}
           onMap={() => go("map")}
+          onPhoto={() => go("photo")}
           onReset={() => {
-            gameRef.current?.resetBus();
+            game.resetBus();
             go("drive");
           }}
         />
       )}
-      {screen === "map" && game?.map && hud && <MapScreen map={game.map} bus={{ x: hud.x, z: hud.z, heading: hud.heading }} onClose={() => go("drive")} />}
+      {screen === "map" && game?.map && hud && (
+        <MapScreen
+          map={game.map}
+          bus={{ x: hud.x, z: hud.z, heading: hud.heading }}
+          pois={game.pois}
+          target={game.trip?.stop ?? null}
+          discovered={game.career.data.discovered}
+          onClose={() => go("drive")}
+        />
+      )}
+      {screen === "photo" && game && (
+        <PhotoMode
+          filter={filter}
+          onFilter={setFilter}
+          time={photoTime}
+          onTime={(h) => {
+            setPhotoTime(h);
+            game.setTimeOfDay(h);
+          }}
+          onShoot={() => game.takePhoto(filter)}
+          onExit={() => go("drive")}
+        />
+      )}
     </div>
   );
 }
