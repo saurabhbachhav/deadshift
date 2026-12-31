@@ -160,7 +160,13 @@ export class BusAudio {
     const extHP = ctx.createBiquadFilter();
     extHP.type = "highpass";
     extHP.frequency.value = 45;
-    extHP.connect(this.extBus);
+    // Lifts injection knock outdoors, where the loops alone were ~3 dB short of the reference (ENGINE-AUDIO.md).
+    const knockEQ = ctx.createBiquadFilter();
+    knockEQ.type = "peaking";
+    knockEQ.frequency.value = 1300;
+    knockEQ.Q.value = 0.6;
+    knockEQ.gain.value = 3.5;
+    extHP.connect(knockEQ).connect(this.extBus);
     const out = this.gain(0, cabLP);
     out.connect(extHP);
     const shaper = ctx.createWaveShaper();

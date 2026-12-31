@@ -35,6 +35,19 @@ Procedural Web Audio only (no copyrighted samples). Tuned for Maharashtra ST **f
 - An LFO on a gain adds to it. Keep its depth below the gain it modulates.
 - Loops share one crank speed; set every `playbackRate` from the same rpm or crossfades cancel.
 
+## References
+
+[MSRTC Lalpari buses at Jalgaon bus stand](https://www.youtube.com/watch?v=7r_GZ8Cm_sY) (RailRoadTravel, 14 s, no transcript). A phone recording outdoors, so it also carries crowd and traffic noise, and there is no cab sound. No audio from it is in the game.
+
+| Time | What is in the clip |
+| ---- | ------------------- |
+| 0–4 s | A newer red ST bus drives past; loudest at 1–2.8 s, with a low line near 67–70 Hz |
+| 5–11 s | An older Lal Pari passes close; swells at 7–9 s, with a low line near 52–54 Hz |
+| 11–14 s | It drives away |
+| Idle, horn, air brakes | None could be identified, so none of these are tuned to the clip |
+
+Matched: how the engine's energy spreads from 45 to 2560 Hz. Measured on the rendered loops with the filters modelled, not on a recording of the game. The loops alone were within about 2 dB from 80 to 640 Hz; a +3.5 dB peak at 1.3 kHz on the exterior mix closes most of the 640–2560 Hz gap (the cab mix is unchanged). It overshoots that band by 1–2 dB at 1650 rpm. The low lines fit a firing note at about 1050–1400 rpm on an inline six, which the loops already cover.
+
 ## License
 
 All synthesis is in `audio/`. No third-party audio files.
