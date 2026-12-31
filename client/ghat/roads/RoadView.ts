@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { type Road, type RoadKind, type RoadNet, STRUCT_TUNNEL } from "./network";
+import { curveRows } from "./smooth";
 
 /** Daylight reaching sample i: 1 in the open, fading to a dim floor a few metres into a tunnel. */
 export function tunnelShade(r: Road, i: number): number {
@@ -169,26 +170,31 @@ export class RoadView {
     const mat = this.materials.get(r.kind)!;
     for (let start = 0; start < r.n - 1; start += PIECE) {
       const end = Math.min(r.n - 1, start + PIECE);
-      const rows = end - start + 1;
+      const line: { x: number; y: number; z: number; h: number; s: number; shade: number }[] = [];
+      for (let i = start; i < end; i++) {
+        const a = tunnelShade(r, i);
+        const b = tunnelShade(r, i + 1);
+        curveRows(r, i).forEach((p, n, all) => line.push({ ...p, shade: a + ((b - a) * n) / all.length }));
+      }
+      line.push({ x: r.x[end], y: r.y[end], z: r.z[end], h: r.h[end], s: r.s[end], shade: tunnelShade(r, end) });
+      const rows = line.length;
       const pos = new Float32Array(rows * lats.length * 3);
       const uv = new Float32Array(rows * lats.length * 2);
       const col = new Float32Array(rows * lats.length * 3);
       const idx: number[] = [];
       for (let k = 0; k < rows; k++) {
-        const i = start + k;
-        const h = r.h[i];
-        const c = Math.cos(h);
-        const s = Math.sin(h);
-        const shade = tunnelShade(r, i);
+        const p = line[k];
+        const c = Math.cos(p.h);
+        const s = Math.sin(p.h);
         lats.forEach((l, j) => {
           const o = k * lats.length + j;
-          col[o * 3] = col[o * 3 + 1] = col[o * 3 + 2] = shade;
+          col[o * 3] = col[o * 3 + 1] = col[o * 3 + 2] = p.shade;
           const drop = Math.abs(l) > hw ? 0.06 * (Math.abs(l) - hw) : 0;
-          pos[o * 3] = r.x[i] + c * l;
-          pos[o * 3 + 1] = r.y[i] - drop + 0.04;
-          pos[o * 3 + 2] = r.z[i] - s * l;
+          pos[o * 3] = p.x + c * l;
+          pos[o * 3 + 1] = p.y - drop + 0.04;
+          pos[o * 3 + 2] = p.z - s * l;
           uv[o * 2] = (l + flat) / (2 * flat);
-          uv[o * 2 + 1] = (r.s[i] / 16) % 4096;
+          uv[o * 2 + 1] = (p.s / 16) % 4096;
         });
         if (k < rows - 1) {
           for (let j = 0; j < lats.length - 1; j++) {

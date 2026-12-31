@@ -1,5 +1,6 @@
 import { clamp, fbm, smoothstep } from "../core/noise";
 import type { RoadDef } from "../roads/network";
+import { smoothRoads } from "../roads/smooth";
 import type { ServiceDef } from "../systems/services";
 import type { Place } from "../world/layout";
 import type { SiteKind } from "../world/settlements";
@@ -153,11 +154,20 @@ export function regionServices(): ServiceDef[] {
 
 /** Baked roads as road defs, with their own carriageway widths. */
 export function regionRoadDefs(r: RegionDef): RoadDef[] {
-  return r.region.data.roads.map((road) => {
+  const lines = r.region.data.roads.map((road) => {
     const pts: { x: number; z: number }[] = [];
     for (let i = 0; i < road.pts.length; i += 2) pts.push({ x: road.pts[i], z: road.pts[i + 1] });
-    return { name: road.name, kind: road.kind, pts, to: road.to, from: "", spec: { hw: road.hw, parapets: road.cls !== "track" } };
+    return pts;
   });
+  const smooth = smoothRoads(lines);
+  return r.region.data.roads.map((road, k) => ({
+    name: road.name,
+    kind: road.kind,
+    pts: smooth[k],
+    to: road.to,
+    from: "",
+    spec: { hw: road.hw, parapets: road.cls !== "track" },
+  }));
 }
 
 /** First point of the region's first (highest class) road, where the connector lands. */
