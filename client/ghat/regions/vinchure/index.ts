@@ -1,15 +1,25 @@
 import { RealRegion } from "../region";
 import type { RegionDef } from "../registry";
+import type { SiteKind } from "../../world/settlements";
 import { DATA } from "./data";
+
+/** The square by the ST stop first (memorial, shop, temple), then the lanes of houses thinning out along MDR 3. */
+const GAOTHAN: SiteKind[] = [
+  "busStand", "smarak", "kajalKirana", "hanumanMandir",
+  "gavGhar", "chiraHouse", "patraHouse", "gavGhar", "gavGhar", "mandav", "chiraHouse", "gavGhar", "patraHouse", "chiraHouse",
+  "gavGhar", "gavGhar", "patraHouse", "gavGhar", "chiraHouse", "gavGhar", "mandav", "gavGhar", "patraHouse", "chiraHouse",
+  "chiraHouse", "gavGhar", "gavGhar", "mandav", "gavGhar", "patraHouse", "gavGhar", "chiraHouse", "gavGhar", "patraHouse",
+  "gavGhar", "chiraHouse", "gavGhar", "gavGhar", "patraHouse", "gavGhar", "mandav", "chiraHouse", "gavGhar", "gavGhar",
+  "patraHouse", "gavGhar", "gavGhar", "chiraHouse", "mandav", "gavGhar", "patraHouse", "gavGhar",
+];
 
 /**
  * Vinchure (विंचुरे), Baglan taluka, Nashik — a 6 × 6 km window of the real terrain, roads and nalas.
- * Only what OSM and SRTM show: real roads, nalas and farm buildings. OSM has no gaothan here, so
- * Vinchure is its ST stop on MDR 3 and the neighbours are labels at their census points
- * (see docs/vinchure/IMPLEMENTATION.md).
+ * Roads, nalas and farm buildings are what OSM and SRTM show. The gaothan along MDR 3 is modelled on photos of
+ * the village; its plots are approximate (docs/vinchure/village-env/PLACEMENT.md). Neighbours are labels only.
  */
 export const VINCHURE: RegionDef = {
-  region: new RealRegion(DATA),
+  region: new RealRegion(DATA, "vinchure"),
   divide: { x: 4430, halfW: 450, height: 175, passZ: 1900, passHalfW: 650, passHeight: 40 },
   connector: {
     name: "Selbari Khind Road",
@@ -26,7 +36,6 @@ export const VINCHURE: RegionDef = {
   },
   guide: { home: "vinchure", via: ["selbari-khind", "kandhane"], beyond: "Satana" },
   extraPlaces: [{ id: "selbari-khind", name: "Selbari Khind", kind: "viewpoint", x: 4430, z: 1900, r: 110 }],
-  // Nothing OSM doesn't show: the ST stop where the village meets MDR 3, and labels for the neighbours.
-  programs: { vinchure: ["busStand"], kandhane: [], joran: [], vatar: [], dongrej: [], nikwel: [] },
+  programs: { vinchure: GAOTHAN, kandhane: [], joran: [], vatar: [], dongrej: [], nikwel: [] },
   services: [{ id: "devrai-vinchure", name: "Baglan Local", stops: ["devrai", "vinchure"] }],
 };

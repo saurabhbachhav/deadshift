@@ -210,9 +210,33 @@ function cane(near: boolean): THREE.BufferGeometry {
   return mergeGeometries(parts)!;
 }
 
+/** Banana clump: three soft stems with broad arching leaves. */
+function banana(near: boolean): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const stems = near ? [[0, 0, 2.3], [0.9, 0.5, 1.7], [-0.6, 0.8, 1.3]] : [[0, 0, 2.2]];
+  const leaves = near ? 7 : 5;
+  stems.forEach(([x, z, h], s) => {
+    const stem = trunk(h, 0.15, 0.1, near ? 6 : 4);
+    stem.translate(x, 0, z);
+    parts.push(colored(stem, 0x8a8a4a, 0.25, 180 + s));
+    for (let i = 0; i < leaves; i++) {
+      const leaf = new THREE.PlaneGeometry(0.6, 2.1, 1, near ? 4 : 2);
+      const p = leaf.attributes.position;
+      for (let k = 0; k < p.count; k++) {
+        const along = p.getY(k) + 1.05;
+        p.setXYZ(k, p.getX(k) * Math.sin(Math.PI * (0.12 + 0.8 * (along / 2.1))), 0.95 * along - 0.42 * along * along, along * 0.85);
+      }
+      leaf.rotateY((i / leaves) * Math.PI * 2 + s);
+      leaf.translate(x, h - 0.1, z);
+      parts.push(colored(leaf, i % 3 ? 0x5f9a2e : 0x7aa83a, 0.2, 190 + s * 10 + i));
+    }
+  });
+  return mergeGeometries(parts)!;
+}
+
 /** [kind][0 = near, 1 = far] geometries. */
 export function floraGeometries(): THREE.BufferGeometry[][] {
-  const makers = [broadleaf, tall, bush, palm, rock, dryTree, babul, pomegranate, vine, cane];
+  const makers = [broadleaf, tall, bush, palm, rock, dryTree, babul, pomegranate, vine, cane, banana];
   const out: THREE.BufferGeometry[][] = [];
   for (let k = 0; k < KIND_COUNT; k++) out.push([makers[k](true), makers[k](false)]);
   for (const pair of out) for (const g of pair) g.computeBoundingSphere();

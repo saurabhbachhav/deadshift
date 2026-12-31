@@ -1,6 +1,6 @@
 import { clamp, fbm, smoothstep, valueNoise } from "../core/noise";
 import { dryness } from "../regions/registry";
-import { dryGround } from "../regions/ground";
+import { dryGround, troddenEarth, villageEarth } from "../regions/ground";
 import { escarpmentT, forestDensity, rawHeight, SEA_LEVEL, WORLD } from "../world/layout";
 import { riverAt } from "../world/rivers";
 import { PORTAL_SHELF, type Portal, type Terrain } from "./terrain";
@@ -144,7 +144,11 @@ export function groundColor(terrain: Terrain, x: number, z: number, y: number, n
   const wet = fbm(x / 140, z / 140, 2, 61);
   if (wet > 0.42 && ny > 0.97 && c.w < 0.5) mix(out, C.mud, 0.6 * (1 - dry));
   // Beaten earth yards around houses and shops.
-  if (c.w < 0.999 && terrain.settlements.blocked(x, z, 3.5)) mix(out, C.yard, 0.75);
+  if (c.w < 0.999) {
+    const trodden = troddenEarth(terrain.net, x, z);
+    if (trodden > 0) mix(out, villageEarth(), trodden);
+    if (terrain.settlements.blocked(x, z, 3.5)) mix(out, trodden > 0 ? villageEarth() : C.yard, 0.75);
+  }
   const v = 0.86 + 0.28 * n2;
   // The palette is authored in sRGB; vertex colours are linear.
   out[0] = (out[0] * v) ** 2.2;

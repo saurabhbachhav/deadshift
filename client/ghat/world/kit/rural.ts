@@ -24,14 +24,14 @@ const BAMBOO = 0x9b7d4a;
 const STEEL = 0x9aa0a4;
 const BRASS = 0xb8892e;
 
-function door(b: Builder, x: number, y0: number, z: number, w: number, h: number, leaf: Paint, ry = 0) {
+export function door(b: Builder, x: number, y0: number, z: number, w: number, h: number, leaf: Paint, ry = 0) {
   b.push(x, y0, z, ry);
   b.box(VCOL, TEAK, w + 0.18, h + 0.1, 0.1, 0, (h + 0.1) / 2, 0);
   b.box(VCOL, leaf, w, h, 0.04, 0, h / 2, 0.06);
   b.pop();
 }
 
-function window(b: Builder, x: number, y: number, z: number, w: number, h: number, frame: Paint, ry = 0) {
+export function window(b: Builder, x: number, y: number, z: number, w: number, h: number, frame: Paint, ry = 0) {
   b.push(x, y, z, ry);
   b.box(VCOL, frame, w + 0.14, h + 0.14, 0.1, 0, 0, 0);
   b.quad(b.pick(WINDOW_TILES), w, h, 0, 0, 0.052);
@@ -39,7 +39,7 @@ function window(b: Builder, x: number, y: number, z: number, w: number, h: numbe
 }
 
 /** Sloping sheet or tile plane: top edge centred at (x, y, z) along local x, falling toward +z after yaw ry. */
-function roofPlane(b: Builder, tin: boolean, hex: number, width: number, run: number, drop: number, x: number, y: number, z: number, ry = 0) {
+export function roofPlane(b: Builder, tin: boolean, hex: number, width: number, run: number, drop: number, x: number, y: number, z: number, ry = 0) {
   const length = Math.hypot(run, drop);
   b.push(x, y, z, ry, Math.atan2(drop, run));
   if (tin) b.corrugated(METAL, b.color(hex, 0.15), width, length);

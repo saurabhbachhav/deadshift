@@ -3,6 +3,7 @@ import type { Terrain } from "../terrain/terrain";
 import { rawHeight } from "../world/layout";
 import { riverAt } from "../world/rivers";
 import { dryness } from "../regions/registry";
+import { troddenEarth } from "../regions/ground";
 import { seasonDry } from "../regions/season";
 import type { GrassGround, GrassSample } from "../world/grass";
 import { LUSH_OLIVE } from "../world/grass/material";
@@ -30,7 +31,7 @@ export function grassGround(terrain: Terrain): GrassGround {
       const river = riverAt(x, z);
       if (river && river.d < river.halfW + 3) return out;
       if (terrain.settlements.blocked(x, z, 1)) return out;
-      out.density = smoothstep(0.78, 0.92, ny) * (s === "mud" ? 0.35 : 1) * (1 - w / 0.35) * (1 - 0.5 * dry);
+      out.density = smoothstep(0.78, 0.92, ny) * (s === "mud" ? 0.35 : 1) * (1 - w / 0.35) * (1 - 0.5 * dry) * (1 - troddenEarth(terrain.net, x, z));
       return out;
     },
   };

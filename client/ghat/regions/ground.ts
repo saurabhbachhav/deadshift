@@ -1,6 +1,7 @@
 import { fbm, smoothstep, valueNoise } from "../core/noise";
 import { Crop } from "./region";
-import { fieldAt, nalaAt } from "./registry";
+import { newHit, type RoadNet } from "../roads/network";
+import { fieldAt, gaothanWeight, nalaAt } from "./registry";
 import { seasonDry } from "./season";
 
 /** Deccan in the dry winter (sRGB): tawny grass, olive scrub, brown basalt, farm parcels in every stage. */
@@ -63,6 +64,26 @@ function palette(sd: number) {
   const crops = Object.fromEntries(Object.keys(CROP_COLOR).map((k) => [k, blend(CROP_MONSOON[+k], CROP_COLOR[+k], sd)]));
   cached = { sd, D, crops };
   return cached;
+}
+
+const EARTH_DRY = [0.62, 0.38, 0.23];
+const EARTH_WET = [0.37, 0.27, 0.19];
+
+/** Trodden murum of the village lanes: red dust in the dry winter, dark mud in the monsoon. */
+export function villageEarth(): number[] {
+  return blend(EARTH_WET, EARTH_DRY, seasonDry());
+}
+
+const roadHit = newHit();
+
+/** How bare the ground is trodden inside the gaothan (0..1): the road's verges most, patches between the houses less. */
+export function troddenEarth(net: RoadNet, x: number, z: number): number {
+  const village = gaothanWeight(x, z);
+  if (village <= 0) return 0;
+  const road = net.nearest(x, z, 24, roadHit);
+  const verge = road ? smoothstep(road.road.flat + 11, road.road.flat + 2, road.dist + 3 * valueNoise(x / 9, z / 9, 405)) : 0;
+  const patches = 0.88 * smoothstep(-0.35, 0.1, fbm(x / 38, z / 38, 2, 407));
+  return village * Math.max(0.92 * verge, patches);
 }
 
 /** Recolours the Ghats palette toward the plateau by `dry` (0..1): dry winter or monsoon green, per the season. */

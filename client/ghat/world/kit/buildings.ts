@@ -2,6 +2,7 @@ import { SHOP_SIGNS, WINDOW_TILES, type TileName } from "./atlas";
 import { Builder, METAL, VCOL, shade, type Paint } from "./builder";
 import { RURAL_BUILDERS } from "./rural";
 import { RURAL_FOOTPRINTS } from "./ruralFootprints";
+import { VINCHURE_BUILDERS } from "./vinchure";
 
 export type BuildingKind =
   | keyof typeof RURAL_FOOTPRINTS
@@ -556,6 +557,7 @@ export const BUILDERS: Record<BuildingKind, (b: Builder) => void> = {
   policeChowki,
   waterTank,
   ...RURAL_BUILDERS,
+  ...VINCHURE_BUILDERS,
 };
 
 export const KIND_INDEX = Object.fromEntries(Object.keys(BUILDERS).map((kind, i) => [kind, i])) as Record<BuildingKind, number>;

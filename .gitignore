@@ -5,3 +5,6 @@ node_modules/
 *.tsbuildinfo
 .smoke/
 office-map-backup.tar.gz
+# Reference photos stay local: the repo is public and some show people.
+docs/vinchure/photos/*
+!docs/vinchure/photos/PHOTO-INDEX.md

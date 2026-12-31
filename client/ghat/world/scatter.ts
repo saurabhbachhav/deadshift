@@ -1,6 +1,6 @@
 import { mulberry32 } from "../core/noise";
 import { Crop } from "../regions/region";
-import { dryness, fieldAt, nalaAt, REGIONS } from "../regions/registry";
+import { dryness, fieldAt, gaothanWeight, nalaAt, REGIONS } from "../regions/registry";
 import { newHit } from "../roads/network";
 import type { Terrain } from "../terrain/terrain";
 import { coastX, escarpmentT, forestDensity, SEA_LEVEL, WORLD } from "./layout";
@@ -8,8 +8,8 @@ import { riverAt } from "./rivers";
 
 export const SCATTER_CELL = 64;
 
-export const Kind = { Broadleaf: 0, Tall: 1, Bush: 2, Palm: 3, Rock: 4, DryTree: 5, Babul: 6, Pomegranate: 7, Vine: 8, Cane: 9 } as const;
-export const KIND_COUNT = 10;
+export const Kind = { Broadleaf: 0, Tall: 1, Bush: 2, Palm: 3, Rock: 4, DryTree: 5, Babul: 6, Pomegranate: 7, Vine: 8, Cane: 9, Banana: 10 } as const;
+export const KIND_COUNT = 11;
 
 /** Stride of one scatter item: x, y, z, scale, rotation, kind, tint. */
 export const STRIDE = 7;
@@ -114,6 +114,11 @@ function dryScatter(terrain: Terrain, x0: number, z0: number, dry: number, rng: 
       if (f.bund > 2.5 || r1 > 0.35) continue;
       kind = r2 < 0.6 ? Kind.DryTree : Kind.Babul;
       scale = 0.8 + r3 * 0.6;
+    } else if (gaothanWeight(x, z) > 0) {
+      // Neem and mango over the yards, coconut palms and banana clumps between the houses.
+      if (r1 > 0.45) continue;
+      kind = r2 < 0.45 ? Kind.DryTree : r2 < 0.65 ? Kind.Palm : Kind.Banana;
+      scale = kind === Kind.Palm ? 0.65 + r3 * 0.35 : 0.9 + r3 * 0.6;
     } else if (inVillage) {
       if (r1 > 0.22) continue;
       kind = Kind.DryTree;

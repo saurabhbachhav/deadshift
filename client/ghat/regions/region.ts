@@ -44,6 +44,7 @@ interface Seg {
 
 const NALA_CELL = 64;
 const NALA_REACH = 40;
+const IRRIGATED_RADIUS = 650;
 
 /** A baked real-world area: heights, dry nalas and farm parcels, all pure functions of (x, z). */
 export class RealRegion {
@@ -54,8 +55,11 @@ export class RealRegion {
   private readonly cell: number;
   private readonly nalaGrid = new Map<number, Seg[]>();
   private readonly hubs: { x: number; z: number; r: number }[];
+  private readonly irrigated: { x: number; z: number } | null;
 
-  constructor(readonly data: RegionData) {
+  /** Fields around `irrigated` (a place id) grow cane as if beside a nala. */
+  constructor(readonly data: RegionData, irrigated?: string) {
+    this.irrigated = data.places.find((p) => p.id === irrigated) ?? null;
     this.b = data.bounds;
     const { nx, nz, cell, dm } = data.heights;
     this.nx = nx;
@@ -165,7 +169,7 @@ export class RealRegion {
     const iv = Math.floor((v + off) / L);
     const bund = Math.min(u - iu * w, (iu + 1) * w - u, v + off - iv * L, (iv + 1) * L - v - off);
     const r = hash(sx * 977 + iu, sz * 613 + iv, 5);
-    const wet = n !== null || this.nearNala(x, z);
+    const wet = n !== null || this.nearNala(x, z) || (this.irrigated !== null && Math.hypot(x - this.irrigated.x, z - this.irrigated.z) < IRRIGATED_RADIUS);
     let crop: number;
     if (wet && r < 0.32) crop = Crop.Sugarcane;
     else {

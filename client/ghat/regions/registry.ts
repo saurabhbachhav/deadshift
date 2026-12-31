@@ -65,6 +65,15 @@ export function dryness(x: number, z: number): number {
   return best;
 }
 
+const HOMES = REGIONS.flatMap((r) => r.region.data.places.filter((p) => p.id === r.guide.home));
+
+/** 1 in the built-up lanes of a region's home village, fading to 0 in the fields around it. */
+export function gaothanWeight(x: number, z: number): number {
+  let best = 0;
+  for (const p of HOMES) best = Math.max(best, 1 - smoothstep(190, 290, Math.hypot(x - p.x, z - p.z)));
+  return best;
+}
+
 export function regionAt(x: number, z: number): RealRegion | null {
   for (const { region } of REGIONS) if (region.contains(x, z)) return region;
   return null;

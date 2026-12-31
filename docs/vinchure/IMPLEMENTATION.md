@@ -4,7 +4,8 @@ The first real-data region of the Ghat Express world: a ~6 × 6 km core around
 Vinchure (Satana taluka, Nashik), east of the procedural Ghats, reached from
 Devrai over the Selbari Khind. Research and the original proposal are in
 [LAYOUT.md](LAYOUT.md). Since the real-layout pass the region shows only what
-OpenStreetMap, SRTM and the census show; see "Real layout and seasons" below.
+OpenStreetMap, SRTM and the census show, plus a Vinchure village modelled on
+photos; see "Real layout and seasons" and "Village from photos" below.
 
 ## Adding a region
 
@@ -28,7 +29,8 @@ and bus services all read the registry; nothing else needs editing.
 | SH19, MDR 2/3/39, ODR 7/11, unclassified roads | OpenStreetMap | Real alignment, eased to bus-drivable curves (min radius 32 m SH, 24 m MDR, 18 m ODR) |
 | Nalas (Hatni, Aram, Kaner) | OpenStreetMap waterways | Real alignment; bed depth/width are estimates |
 | Kandhane, Joran, Vatar, Dongrej, Nikwel | Census 2011 village points | Labels at the census point; no buildings (OSM maps none at these cores) |
-| Vinchure | Census point, moved to its stop on MDR 3 (player's home cluster) | MDR 3's nearest point to the census centroid, 1.4 km SSW of it: one ST bus stop and a name board each way, no houses |
+| Vinchure | Census point, moved to its stop on MDR 3 (player's home cluster) | MDR 3's nearest point to the census centroid, 1.4 km SSW of it: one ST bus stop and a name board each way |
+| Vinchure village | 21 reference photos | Looks follow the photos; every position is **approximate** ([PLACEMENT.md](village-env/PLACEMENT.md)) |
 | Farm buildings | 35 OpenStreetMap building footprints | Real position and orientation; generic rural model |
 | Fields and crops (onion, pomegranate, grapes, wheat, fallow, sugarcane by nalas) | Procedural parcels | **Approximate**; dry-winter or monsoon colours per the Season setting |
 | Selbari divide and Selbari Khind connector | Procedural | **Approximate**: the real range is there, the pass road is invented to join the two maps |
@@ -107,7 +109,7 @@ Approved from the real-layout proposal (OSM, census and SRTM only; no photos):
 - **Vinchure:** OSM maps no gaothan, so the village is its ST bus stop on MDR 3, where
   the player's home cluster is, at MDR 3's nearest point to the census centroid.
   There's one generic MSRTC shelter ("एस.टी. स्थानक") and a green "विंचुरे / Vinchure"
-  board 150 m out on each side; no houses. The census centroid stays in the data
+  board 150 m out on each side; the houses came later, from photos. The census centroid stays in the data
   (`census` on the place) and on the comparison map.
 - **Neighbours:** Kandhane, Joran, Vatar, Dongrej and Nikwel are map labels at their
   census points; they have no buildings. The region's bus service is Devrai to
@@ -120,6 +122,21 @@ Approved from the real-layout proposal (OSM, census and SRTM only; no photos):
 `real-0-before-after.png` compares the baked region before and after (red dashed
 = removed invented roads). In-game: `real-1-mdr3-stop-monsoon.png`,
 `real-2-mdr3-stop-dry.png`, `real-3-name-board-dry.png`, `real-4-map-dry.png`.
+
+## Village from photos
+
+Saurabh's photos ([index](photos/PHOTO-INDEX.md)) replaced the empty stop with a
+village of 52 sites along MDR 3: the ST stand, the Hanuman mandir, Kajal Kirana
+Center, the memorial, and 48 houses and shelters.
+
+- **Kit:** `world/kit/vinchure.ts`, seven procedural kinds. They use the same
+  footprints, wall colliders, levelled pads and night glow as every other building.
+- **Ground:** bare earth in the village, coloured by season (`regions/ground.ts`).
+- **Unchanged:** road centrelines, heights, widths and parapets; bus physics; every
+  site outside Vinchure.
+
+In-game: `village-1-square-monsoon.jpg`, `village-2-temple-dry.jpg`,
+`village-3-kirana-monsoon.jpg`, `village-4-aerial-dry.jpg`.
 
 ## Attribution
 

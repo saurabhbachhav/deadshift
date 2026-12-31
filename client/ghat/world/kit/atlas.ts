@@ -12,6 +12,7 @@ export interface Tile {
 type Rect = readonly [x: number, y: number, w: number, h: number];
 
 const ATLAS_SIZE = 1024;
+const ATLAS_HEIGHT = 1536;
 const INSET_PX = 3;
 
 const RECTS = {
@@ -38,6 +39,13 @@ const RECTS = {
   templeSign: [512, 896, 256, 128],
   totem: [768, 768, 128, 256],
   dispenser: [896, 768, 128, 256],
+  kajalKirana: [0, 1024, 768, 128],
+  hanumanBoard: [0, 1152, 768, 128],
+  mosaic: [768, 1024, 256, 256],
+  laterite: [0, 1280, 256, 256],
+  rubble: [256, 1280, 256, 256],
+  meshGreen: [512, 1280, 256, 256],
+  templeGate: [768, 1280, 256, 256],
 } satisfies Record<string, Rect>;
 
 export type TileName = keyof typeof RECTS;
@@ -51,8 +59,8 @@ export const TILES = Object.fromEntries(
     {
       u0: (x + INSET_PX) / ATLAS_SIZE,
       u1: (x + w - INSET_PX) / ATLAS_SIZE,
-      v0: 1 - (y + h - INSET_PX) / ATLAS_SIZE,
-      v1: 1 - (y + INSET_PX) / ATLAS_SIZE,
+      v0: 1 - (y + h - INSET_PX) / ATLAS_HEIGHT,
+      v1: 1 - (y + INSET_PX) / ATLAS_HEIGHT,
     },
   ]),
 ) as Record<TileName, Tile>;
@@ -61,7 +69,7 @@ interface SignSpec {
   bg: string;
   fg: string;
   title: string;
-  sub: string;
+  sub?: string;
   glow: number;
   accent?: string;
 }
@@ -81,6 +89,7 @@ const SIGN_SPECS: [TileName, SignSpec][] = [
   ["fuels", { bg: "#157347", fg: "#ffffff", title: "Sahyadri Fuels", sub: "सह्याद्री फ्युएल्स · 24 HRS", glow: 0.9, accent: "#ffd400" }],
   ["viewPoint", { bg: "#1f5f3a", fg: "#ffffff", title: "View Point", sub: "दरी दर्शन · Selfie Point", glow: 0 }],
   ["templeSign", { bg: "#f28c1b", fg: "#7a1010", title: "श्री हनुमान मंदिर", sub: "॥ जय बजरंगबली ॥", glow: 0.3 }],
+  ["kajalKirana", { bg: "#17608c", fg: "#ffffff", title: "काजल किराणा सेंटर", glow: 0.8 }],
 ];
 
 function fitText(ctx: CanvasRenderingContext2D, text: string, cx: number, cy: number, maxW: number, sizePx: number): void {
@@ -105,7 +114,8 @@ function paintSign(ctx: CanvasRenderingContext2D, [x, y, w, h]: Rect, spec: Sign
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = spec.fg;
-  fitText(ctx, spec.title, x + w / 2, y + h * 0.42, w - 48, h * 0.46);
+  fitText(ctx, spec.title, x + w / 2, y + h * (spec.sub ? 0.42 : 0.54), w - 48, h * (spec.sub ? 0.46 : 0.62));
+  if (!spec.sub) return;
   ctx.fillStyle = spec.accent ?? spec.fg;
   fitText(ctx, spec.sub, x + w / 2, y + h * 0.78, w - 64, h * 0.19);
 }
@@ -206,9 +216,160 @@ function paintDispenser(ctx: CanvasRenderingContext2D, [x, y, w, h]: Rect, isGlo
   for (let i = 0; i < 3; i++) ctx.fillRect(x + 20 + i * 32, y + 160, 22, 22);
 }
 
+/** Painted gable of the Pawanputra Hanuman mandir: name either side of the deity's panel. */
+function paintHanumanBoard(ctx: CanvasRenderingContext2D, [x, y, w, h]: Rect): void {
+  ctx.fillStyle = "#c98246";
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = "#cdc6b6";
+  ctx.fillRect(x + 10, y + 8, w - 20, h - 16);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#a81c0c";
+  fitText(ctx, "पवनपुत्र", x + w * 0.24, y + h * 0.44, w * 0.38, h * 0.54);
+  fitText(ctx, "हनुमान", x + w * 0.76, y + h * 0.44, w * 0.38, h * 0.54);
+  ctx.fillStyle = "#1a1a1a";
+  fitText(ctx, "मंदिर", x + w * 0.38, y + h * 0.83, w * 0.14, h * 0.2);
+  fitText(ctx, "विंचुरे", x + w * 0.62, y + h * 0.83, w * 0.14, h * 0.2);
+  const cx = x + w / 2;
+  ctx.fillStyle = "#1c1a18";
+  ctx.fillRect(cx - 36, y + 4, 72, h - 8);
+  const sky = ctx.createLinearGradient(0, y + 8, 0, y + h - 8);
+  sky.addColorStop(0, "#f4ead2");
+  sky.addColorStop(0.7, "#e8b060");
+  sky.addColorStop(1, "#3a7aa8");
+  ctx.fillStyle = sky;
+  ctx.fillRect(cx - 31, y + 9, 62, h - 18);
+  ctx.fillStyle = "#d8641e";
+  for (const [dx, dy, rx, ry] of [[0, 34, 8, 9], [0, 60, 12, 19], [-6, 90, 5, 15], [6, 90, 5, 15], [15, 48, 4, 13], [-14, 58, 4, 13]]) {
+    ctx.beginPath();
+    ctx.ellipse(cx + dx, y + dy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = "#d9a520";
+  ctx.beginPath();
+  ctx.moveTo(cx - 9, y + 28);
+  ctx.lineTo(cx, y + 14);
+  ctx.lineTo(cx + 9, y + 28);
+  ctx.fill();
+}
+
+const channel = (hex: number, shift: number, factor: number): number => Math.min(255, ((hex >> shift) & 255) * factor) | 0;
+const tone = (hex: number, factor: number): string => `rgb(${channel(hex, 16, factor)},${channel(hex, 8, factor)},${channel(hex, 0, factor)})`;
+
+/** Cut laterite blocks in running bond with pale mortar; repeats seamlessly. */
+function paintLaterite(ctx: CanvasRenderingContext2D, [x, y, w, h]: Rect): void {
+  const rand = mulberry32(31);
+  ctx.fillStyle = "#5e3a2c";
+  ctx.fillRect(x, y, w, h);
+  const courseHeight = h / 6;
+  const blockWidth = w / 4;
+  for (let row = 0; row < 6; row++) {
+    for (let i = 0; i < 4; i++) {
+      const factor = 0.8 + rand() * 0.45;
+      const bx = i * blockWidth + (row % 2 ? blockWidth / 2 : 0);
+      for (const wrapX of [bx, bx - w]) {
+        const x0 = Math.max(0, wrapX + 2);
+        const x1 = Math.min(w, wrapX + blockWidth - 2);
+        if (x1 <= x0) continue;
+        ctx.fillStyle = tone(0x9c5638, factor);
+        ctx.fillRect(x + x0, y + row * courseHeight + 2, x1 - x0, courseHeight - 4);
+      }
+    }
+  }
+  for (let i = 0; i < 900; i++) {
+    ctx.fillStyle = rand() < 0.6 ? "rgba(50,22,14,0.35)" : "rgba(214,140,90,0.3)";
+    ctx.fillRect(x + rand() * (w - 4), y + rand() * (h - 4), 1 + rand() * 3, 1 + rand() * 3);
+  }
+}
+
+/** Dry-stone rubble: jittered lumps over dark gaps. */
+function paintRubble(ctx: CanvasRenderingContext2D, [x, y, w, h]: Rect): void {
+  const rand = mulberry32(47);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.fillStyle = "#2c231d";
+  ctx.fillRect(x, y, w, h);
+  for (let row = 0; row < 8; row++) {
+    for (let i = 0; i < 7; i++) {
+      const cx = x + ((i + 0.5 + (row % 2) * 0.5) * w) / 7 + (rand() - 0.5) * 8;
+      const cy = y + ((row + 0.5) * h) / 8 + (rand() - 0.5) * 5;
+      const [rx, ry, turn] = [17 + rand() * 6, 13 + rand() * 5, (rand() - 0.5) * 0.7];
+      const stone = rand() < 0.55 ? 0x86604a : 0x7c756c;
+      const factor = 0.75 + rand() * 0.45;
+      ctx.fillStyle = tone(stone, factor);
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, turn, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = tone(stone, factor * 1.25);
+      ctx.beginPath();
+      ctx.ellipse(cx - 3, cy - 4, rx * 0.6, ry * 0.45, turn, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+/** Green agricultural shade net with sagging folds and dotted eyelets. */
+function paintMesh(ctx: CanvasRenderingContext2D, [x, y, w, h]: Rect): void {
+  ctx.fillStyle = "#0a5239";
+  ctx.fillRect(x, y, w, h);
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = i % 2 ? "rgba(4,44,32,0.22)" : "rgba(60,160,120,0.1)";
+    ctx.fillRect(x + (i * w) / 8, y, w / 14, h);
+  }
+  ctx.fillStyle = "rgba(190,230,210,0.35)";
+  for (let gy = 16; gy < h; gy += 32) for (let gx = 16; gx < w; gx += 32) ctx.fillRect(x + gx, y + gy, 3, 3);
+}
+
+/** Brown, tan and cream split-face tiles of the house beside the shop. */
+function paintMosaic(ctx: CanvasRenderingContext2D, [x, y, w, h]: Rect): void {
+  const rand = mulberry32(53);
+  const tiles = [0x4a2a20, 0x92755e, 0xb8ab96, 0x6e4436, 0xa8947c];
+  for (let row = 0; row < 16; row++) {
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = tone(tiles[Math.floor(rand() * tiles.length)], 0.9 + rand() * 0.2);
+      ctx.fillRect(x + i * 32, y + row * 16, 31, 15);
+    }
+  }
+}
+
+/** Double-leaf cream grille with a sunburst arch, dark hall behind. */
+function paintGate(ctx: CanvasRenderingContext2D, [x, y, w, h]: Rect): void {
+  ctx.fillStyle = "#1d1512";
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = "#6a1c1c";
+  ctx.fillRect(x, y + h * 0.5, w, h * 0.5);
+  ctx.strokeStyle = "#e2cf8e";
+  ctx.lineWidth = 6;
+  ctx.strokeRect(x + 4, y + 4, w - 8, h - 8);
+  ctx.lineWidth = 4;
+  const [cx, cy] = [x + w / 2, y + h * 0.5];
+  ctx.beginPath();
+  for (let i = 0; i <= 8; i++) {
+    const a = Math.PI + (i / 8) * Math.PI;
+    ctx.moveTo(cx + Math.cos(a) * 26, cy + Math.sin(a) * 26);
+    ctx.lineTo(cx + Math.cos(a) * 112, cy + Math.sin(a) * 112);
+  }
+  for (const r of [26, 70, 112]) {
+    ctx.moveTo(cx - r, cy);
+    ctx.arc(cx, cy, r, Math.PI, Math.PI * 2);
+  }
+  for (let i = 1; i < 12; i++) {
+    ctx.moveTo(x + (i * w) / 12, cy);
+    ctx.lineTo(x + (i * w) / 12, y + h);
+  }
+  for (const f of [0.5, 0.74]) {
+    ctx.moveTo(x, y + h * f);
+    ctx.lineTo(x + w, y + h * f);
+  }
+  ctx.stroke();
+}
+
 function paintAtlas(day: CanvasRenderingContext2D, glow: CanvasRenderingContext2D): void {
   glow.fillStyle = "#000000";
-  glow.fillRect(0, 0, ATLAS_SIZE, ATLAS_SIZE);
+  glow.fillRect(0, 0, ATLAS_SIZE, ATLAS_HEIGHT);
   for (const [name, spec] of SIGN_SPECS) {
     paintSign(day, RECTS[name], spec);
     paintSign(glow, RECTS[name], spec);
@@ -242,6 +403,14 @@ function paintAtlas(day: CanvasRenderingContext2D, glow: CanvasRenderingContext2
   dim(glow, RECTS.totem, 0.9);
   paintDispenser(day, RECTS.dispenser, false);
   paintDispenser(glow, RECTS.dispenser, true);
+  paintHanumanBoard(day, RECTS.hanumanBoard);
+  paintHanumanBoard(glow, RECTS.hanumanBoard);
+  dim(glow, RECTS.hanumanBoard, 0.35);
+  paintMosaic(day, RECTS.mosaic);
+  paintLaterite(day, RECTS.laterite);
+  paintRubble(day, RECTS.rubble);
+  paintMesh(day, RECTS.meshGreen);
+  paintGate(day, RECTS.templeGate);
 }
 
 let atlas: { map: THREE.CanvasTexture; glow: THREE.CanvasTexture } | null = null;
@@ -252,7 +421,7 @@ export function getAtlas(): { map: THREE.CanvasTexture; glow: THREE.CanvasTextur
   const canvases = [0, 1].map(() => {
     const canvas = document.createElement("canvas");
     canvas.width = ATLAS_SIZE;
-    canvas.height = ATLAS_SIZE;
+    canvas.height = ATLAS_HEIGHT;
     return canvas;
   });
   const [day, glow] = canvases.map((canvas) => canvas.getContext("2d"));
