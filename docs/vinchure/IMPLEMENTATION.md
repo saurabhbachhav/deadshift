@@ -28,7 +28,7 @@ and bus services all read the registry; nothing else needs editing.
 | Terrain heights | SRTM 30 m (AWS Terrain Tiles), 20 m grid, 25 m blur | Real shape; offset so the plateau sits at the Ghats plateau height (+49.7 m) |
 | SH19, MDR 2/3/39, ODR 7/11, unclassified roads | OpenStreetMap | Real alignment, eased to bus-drivable curves (min radius 32 m SH, 24 m MDR, 18 m ODR) |
 | Nalas (Hatni, Aram, Kaner) | OpenStreetMap waterways | Real alignment; bed depth/width are estimates |
-| Kandhane, Joran, Vatar, Dongrej, Nikwel | Census 2011 village points | Labels at the census point; no buildings (OSM maps none at these cores) |
+| Kandhane, Joran, Vatar, Dongrej, Nikwel, Virgaon | Census 2011 village points, OSM residential areas and place nodes | Position roughly real; every plot and building is **invented** ([VILLAGES.md](../villages/VILLAGES.md)) |
 | Vinchure | Census point, moved to its stop on MDR 3 (player's home cluster) | MDR 3's nearest point to the census centroid, 1.4 km SSW of it: one ST bus stop and a name board each way |
 | Vinchure village | 21 reference photos | Looks follow the photos; every position is **approximate** ([PLACEMENT.md](village-env/PLACEMENT.md)) |
 | Farm buildings | 35 OpenStreetMap building footprints | Real position and orientation; generic rural model |
@@ -111,9 +111,8 @@ Approved from the real-layout proposal (OSM, census and SRTM only; no photos):
   There's one generic MSRTC shelter ("एस.टी. स्थानक") and a green "विंचुरे / Vinchure"
   board 150 m out on each side; the houses came later, from photos. The census centroid stays in the data
   (`census` on the place) and on the comparison map.
-- **Neighbours:** Kandhane, Joran, Vatar, Dongrej and Nikwel are map labels at their
-  census points; they have no buildings. The region's bus service is Devrai to
-  Vinchure.
+- **Neighbours:** Kandhane, Joran, Vatar, Dongrej and Nikwel were left as map labels at
+  this stage. They were built later, with Virgaon ([VILLAGES.md](../villages/VILLAGES.md)).
 - **Season** (pause menu, Graphics): *Monsoon* (default) or *Dry winter*. It changes
   colours only (ground and crop palette, grass from green to straw, tree and bush
   tint, the map) and repaints in place; terrain shape, trees and colliders are
