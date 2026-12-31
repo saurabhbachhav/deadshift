@@ -41,13 +41,16 @@ export const SPEC = {
   /** Engine torque curve (rpm, N·m). */
   torque: [[500, 520], [900, 940], [1100, 1070], [1500, 1100], [1900, 1070], [2200, 1000], [2500, 800], [2700, 530], [2850, 0]] as [number, number][],
   idleRpm: 650,
-  redRpm: 2700,
+  /** Below this the clutch slips in any gear, holding the engine up at full throttle so every gear pulls away. */
+  launchRpm: 1550,
+  redRpm: 2800,
   /** Three forward gears: 1 crawler for the ghats, 2 for towns and climbs, 3 for the open road. */
   gears: [3.9, 1.95, 1.0],
   reverse: 4.6,
   finalDrive: 3.5,
   efficiency: 0.86,
   governorKmh: 120,
+  reverseKmh: 18,
   dragArea: 3.3,
 } as const;
 
@@ -242,7 +245,7 @@ export class BusPhysics {
     if (this.mode === "auto") {
       // Brake held at a standstill selects reverse; then the pedals swap roles.
       if (this.gear !== -1) {
-        if (kmh < 0.8 && brake > 0.5 && throttle === 0) this.reverseHold += dt;
+        if (kmh < 0.8 && brake > 0.5 && throttle < 0.05) this.reverseHold += dt;
         else this.reverseHold = 0;
         if (this.reverseHold > 0.6) {
           this.gear = -1;
@@ -285,10 +288,9 @@ export class BusPhysics {
     rearV /= nDriven || 1;
     const wheelRpm = (Math.abs(rearV) / SPEC.wheelRadius) * (60 / (2 * Math.PI));
     const coupled = wheelRpm * Math.abs(ratio) * SPEC.finalDrive;
-    const lowGear = this.gear === 1 || this.gear === 2 || this.gear === -1;
     let rpm: number;
     if (ratio === 0) rpm = SPEC.idleRpm + throttle * 1700;
-    else if (coupled < SPEC.idleRpm + 150 && lowGear) rpm = Math.max(coupled, SPEC.idleRpm + throttle * 900);
+    else if (coupled < SPEC.launchRpm) rpm = Math.max(coupled, SPEC.idleRpm + throttle * (SPEC.launchRpm - SPEC.idleRpm));
     else rpm = Math.max(coupled, 480);
     this.rpm += (rpm - this.rpm) * Math.min(1, dt * 12);
     this.shiftTimer = Math.max(0, this.shiftTimer - dt);
@@ -313,7 +315,7 @@ export class BusPhysics {
         ev.shift = -1;
       }
     }
-    if (kmh > SPEC.governorKmh) throttle = 0;
+    if (kmh > (this.gear === -1 ? SPEC.reverseKmh : SPEC.governorKmh)) throttle = 0;
     let engineT = throttle * this.torqueAt(this.rpm) * (0.55 + 0.45 * this.engineHealth);
     if (throttle < 0.05 && ratio !== 0 && coupled > SPEC.idleRpm) engineT = -(45 + 0.08 * this.rpm);
     if (this.shiftTimer > 0.1) engineT = 0;

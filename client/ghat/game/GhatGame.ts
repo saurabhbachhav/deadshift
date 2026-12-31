@@ -188,6 +188,8 @@ export class GhatGame {
   private prompt: string | null = null;
   private discoverTimer = 0;
   private prevV = [0, 0, 0];
+  private lugTime = 0;
+  private stopTime = 0;
   private accLong = 0;
   private accLat = 0;
 
@@ -715,6 +717,7 @@ export class GhatGame {
       slip: bus.slip,
       scrape: bus.scrape,
       brake: bus.braking,
+      reversing: bus.reversing,
       rain: this.atmosphere.rain,
       day: 1 - this.atmosphere.night,
       paused: this.paused || !this.started,
@@ -796,6 +799,11 @@ export class GhatGame {
     }
 
     this.serviceStations(dt, x, z, kmh);
+    // Flat out in 2 or 3 but not getting going (or sliding back): too tall a gear for the slope.
+    this.lugTime = bus.mode === "manual" && bus.gear >= 2 && bus.throttle > 0.5 && bus.speed < 1.1 ? this.lugTime + dt : 0;
+    if (!this.prompt && this.lugTime > 1.5) this.prompt = "Shift down to 1 for hills (Ctrl)";
+    this.stopTime = kmh < 0.5 && bus.throttle < 0.05 ? this.stopTime + dt : 0;
+    if (!this.prompt && this.stopTime > 2) this.prompt = this.reverseHint();
 
     this.discoverTimer -= dt;
     if (this.discoverTimer <= 0) {
@@ -813,6 +821,13 @@ export class GhatGame {
       this.updateGps();
     }
     this.career.touch();
+  }
+
+  private reverseHint(): string {
+    const { gear, mode } = this.bus;
+    if (mode === "auto") return gear === -1 ? "Reverse — hold S to back up, W to go forward" : "Hold S to reverse";
+    if (gear === -1) return "Reverse — W to back up · Shift for neutral";
+    return gear === 0 ? "Neutral — Ctrl again for reverse" : "Ctrl down to N, then R to reverse";
   }
 
   /** Stop at a pump or garage to refuel or repair; the bill comes out of the day's fares. */

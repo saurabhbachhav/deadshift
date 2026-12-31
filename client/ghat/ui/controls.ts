@@ -1,6 +1,6 @@
 export const CONTROLS: [string, string][] = [
   ["W / ↑", "Accelerate"],
-  ["S / ↓", "Brake · hold at a stop to reverse"],
+  ["S / ↓", "Brake · auto: hold at a stop for R, then S backs up"],
   ["A D / ← →", "Steer"],
   ["Space", "Handbrake"],
   ["H", "Horn"],
@@ -8,7 +8,7 @@ export const CONTROLS: [string, string][] = [
   ["Q / E", "Indicators"],
   ["X", "Hazards"],
   ["T", "Auto / manual gearbox"],
-  ["Shift / Ctrl", "Gear up / down (manual) · 1 climbs, 2 towns, 3 open road"],
+  ["Shift / Ctrl", "Gear up / down (manual): R · N · 1 · 2 · 3 — Ctrl from 1 to N, again for R"],
   ["C", "Change camera"],
   ["Drag · Wheel", "Look around · zoom"],
   ["F · N", "Weather · time of day"],

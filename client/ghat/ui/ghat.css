@@ -429,6 +429,9 @@
   fill: var(--gx-gold);
   opacity: 1;
 }
+.gx-gearpip.on.rev {
+  fill: #ff6a5a;
+}
 .gx-bars {
   display: flex;
   flex-direction: column;

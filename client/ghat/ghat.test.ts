@@ -214,6 +214,72 @@ test("three-speed box: 1 crawls, 2 for towns, 3 runs to 120 km/h; auto pulls awa
   assert.ok(marks[100] <= 45, `0-100 in ${marks[100]?.toFixed(1)} s`);
 });
 
+test("every forward gear pulls away from a standstill; 3 can't start up a steep hill but never rolls back on a gentle one", () => {
+  const t20: number[] = [];
+  for (const [g, within] of [[1, 2], [2, 5], [3, 10]]) {
+    const bus = new BusPhysics(plane(), null);
+    bus.place(0, 0, 0);
+    run(bus, 1, { handbrake: true });
+    bus.mode = "manual";
+    bus.gear = g;
+    let t = 0;
+    let t10 = 0;
+    let reached = 0;
+    run(bus, 20, () => {
+      t += 1 / 120;
+      if (!t10 && bus.kmh > 10) t10 = t;
+      if (!reached && bus.kmh >= 20) reached = t;
+      return { throttle: 1 };
+    });
+    t20.push(reached);
+    assert.ok(t10 > 0 && t10 <= within, `gear ${g}: 0-10 km/h in ${t10.toFixed(1)} s (limit ${within} s)`);
+    assert.ok(bus.rpm >= SPEC.idleRpm, `gear ${g} engine running (${bus.rpm.toFixed(0)} rpm)`);
+  }
+  console.log(`  0-20 km/h from rest on the flat: gear 1 ${t20[0].toFixed(1)} s, gear 2 ${t20[1].toFixed(1)} s, gear 3 ${t20[2].toFixed(1)} s`);
+  assert.ok(t20[0] < t20[1] && t20[1] < t20[2], "taller gears launch slower");
+  const hill = new BusPhysics(plane(0.03), null);
+  hill.place(0, 0, 0);
+  hill.mode = "manual";
+  hill.gear = 3;
+  run(hill, 30, { throttle: 1 });
+  assert.ok(hill.p[2] > 20, `gear 3 creeps up 3% (z=${hill.p[2].toFixed(1)})`);
+});
+
+test("upshifting at speed keeps the bus driving once the shift is done", () => {
+  for (const [to, at] of [[2, 30], [3, 60]]) {
+    const bus = new BusPhysics(plane(), null);
+    bus.place(0, 0, 0);
+    run(bus, 60, () => ({ throttle: bus.kmh < at ? 1 : 0 }));
+    bus.mode = "manual";
+    bus.gear = to - 1;
+    run(bus, 0.5, { throttle: 1 });
+    bus.step({ ...idle, throttle: 1, shiftUp: true }, 1 / 120);
+    assert.equal(bus.gear, to);
+    run(bus, 0.3, { throttle: 1 });
+    let prev = NaN;
+    let worst = Infinity;
+    run(bus, 3, () => {
+      if (!Number.isNaN(prev)) worst = Math.min(worst, bus.kmh - prev);
+      prev = bus.kmh;
+      return { throttle: 1 };
+    });
+    assert.ok(worst > 0 && bus.load > 0.3, `gear ${to} at ${at} km/h keeps accelerating (worst step ${worst.toFixed(4)} km/h, load ${bus.load.toFixed(2)})`);
+  }
+});
+
+test("automatic drops back to 1 whenever the bus stops, and pulls away briskly", () => {
+  for (const brake of [1, 0.3]) {
+    const bus = new BusPhysics(plane(), null);
+    bus.place(0, 0, 0);
+    run(bus, 60, () => ({ throttle: bus.kmh < 100 ? 1 : 0 }));
+    assert.equal(bus.gear, 3);
+    run(bus, 20, () => ({ brake: bus.kmh > 0.3 ? brake : 0 }));
+    assert.equal(bus.gear, 1, `gear after stopping with brake ${brake}`);
+    run(bus, 3, { throttle: 1 });
+    assert.ok(bus.kmh > 20, `pulls away again (${bus.kmh.toFixed(1)} km/h after 3 s)`);
+  }
+});
+
 test("gear 1 hauls the bus up the steepest paved and dirt grades from a standstill", () => {
   const steepest = (dirt: boolean) => {
     let g = 0;
@@ -346,6 +412,63 @@ test("reverse: holding brake at a standstill engages R and backs up", () => {
   run(bus, 4, { brake: 1 });
   assert.equal(bus.gear, -1);
   assert.ok(bus.p[2] < -2, `reversed (z=${bus.p[2].toFixed(1)})`);
+  assert.ok(bus.reversing);
+  // A twitchy gamepad trigger resting just above zero still lets R engage.
+  const pad = new BusPhysics(plane(), null);
+  pad.place(0, 0, 0);
+  run(pad, 4, { brake: 1, throttle: 0.02 });
+  assert.equal(pad.gear, -1, "R with a resting trigger");
+  // Reverse is a crawl, not a sprint; W brakes it, then drives forward again in 1.
+  run(bus, 10, { brake: 1 });
+  assert.ok(bus.kmh > 12 && bus.kmh < 21, `reverse speed ${bus.kmh.toFixed(1)} km/h`);
+  run(bus, 4, { throttle: 1 });
+  assert.equal(bus.gear, 1);
+  assert.ok(bus.speed > 1, "forward again");
+});
+
+test("manual: Ctrl from 1 to N, again to R, then W backs up; Shift goes back to N and 1", () => {
+  const bus = new BusPhysics(plane(), null);
+  bus.place(0, 0, 0);
+  bus.mode = "manual";
+  run(bus, 1, { handbrake: true });
+  const tap = (k: "shiftUp" | "shiftDown") => {
+    run(bus, 0.1, { [k]: true });
+    run(bus, 0.4, { handbrake: true });
+  };
+  tap("shiftDown");
+  assert.equal(bus.gear, 0);
+  tap("shiftDown");
+  assert.equal(bus.gear, -1);
+  const z0 = bus.p[2];
+  run(bus, 4, { throttle: 1 });
+  assert.ok(bus.p[2] - z0 < -2, `backed up ${(bus.p[2] - z0).toFixed(1)} m`);
+  assert.ok(bus.kmh < 21, `reverse speed ${bus.kmh.toFixed(1)}`);
+  run(bus, 5, { brake: 1 });
+  tap("shiftUp");
+  assert.equal(bus.gear, 0);
+  tap("shiftUp");
+  assert.equal(bus.gear, 1);
+});
+
+test("reverse works on a gentle slope either way round, in both gearboxes", () => {
+  for (const grade of [0.05, -0.05]) {
+    for (const mode of ["auto", "manual"] as const) {
+      const bus = new BusPhysics(plane(grade), null);
+      bus.place(0, 0, 0);
+      bus.mode = mode;
+      run(bus, 1, { handbrake: true });
+      if (mode === "manual") {
+        bus.step({ ...idle, handbrake: true, shiftDown: true }, 1 / 120);
+        bus.step({ ...idle, handbrake: true }, 1 / 120);
+        bus.step({ ...idle, handbrake: true, shiftDown: true }, 1 / 120);
+        assert.equal(bus.gear, -1);
+      }
+      const z0 = bus.p[2];
+      run(bus, 4, mode === "auto" ? { brake: 1 } : { throttle: 1 });
+      assert.equal(bus.gear, -1, `${mode} on ${grade * 100}%`);
+      assert.ok(bus.p[2] - z0 < -2, `${mode} reversed on ${grade * 100}% (${(bus.p[2] - z0).toFixed(1)} m)`);
+    }
+  }
 });
 
 test("drives a stretch of the real ghat road and stays on it, held back by parapets", () => {

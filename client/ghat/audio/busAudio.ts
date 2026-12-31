@@ -39,6 +39,7 @@ export class BusAudio {
   private rainAmt = 0;
   private lastBrake = false;
   private brakeHeld = 0;
+  private beepT = 0;
   private stopped = false;
 
   constructor(vol: Volumes, musicOn: boolean) {
@@ -160,7 +161,7 @@ export class BusAudio {
 
   /** Called every frame with the bus's state. */
   update(o: {
-    dt: number; rpm: number; load: number; speed: number; slip: number; scrape: number; brake: boolean;
+    dt: number; rpm: number; load: number; speed: number; slip: number; scrape: number; brake: boolean; reversing: boolean;
     rain: number; day: number; paused: boolean;
   }) {
     if (this.stopped) return;
@@ -190,6 +191,15 @@ export class BusAudio {
     if (this.lastBrake && !o.brake && this.brakeHeld > 0.6 && !o.paused) this.hiss();
     if (!o.brake) this.brakeHeld = 0;
     this.lastBrake = o.brake;
+
+    // Reversing beeper.
+    if (o.reversing && !o.paused) {
+      this.beepT -= o.dt;
+      if (this.beepT <= 0) {
+        this.beepT = 0.9;
+        this.beep();
+      }
+    } else this.beepT = 0;
 
     this.rainAmt = o.rain;
   }
@@ -227,6 +237,17 @@ export class BusAudio {
     this.eng.gain.gain.setTargetAtTime(0.06, t, 0.02);
     this.burst(0.12, "lowpass", 380, 1, 0.25);
     if (up) setTimeout(() => { if (!this.stopped) this.burst(0.25, "highpass", 3000, 0.6, 0.05); }, 90);
+  }
+
+  private beep() {
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    o.frequency.value = 1150;
+    const g = this.gain(0, this.sfx);
+    o.connect(g);
+    this.env(g, t, 0.01, 0.06, 0.38);
+    o.start(t);
+    o.stop(t + 0.45);
   }
 
   bump(strength: number) {

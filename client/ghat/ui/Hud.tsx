@@ -5,8 +5,8 @@ import { rupees } from "../systems/career";
 
 const SPEED_MAX = 140;
 const RPM_MAX = 3000;
-const RPM_RED = 2700;
-const FORWARD_GEARS = ["1", "2", "3"];
+const RPM_RED = 2800;
+const GEARS = ["R", "N", "1", "2", "3"];
 
 /** Arc from 225° to −45° (clockwise), as an SVG path. */
 function arc(cx: number, cy: number, r: number, from: number, to: number) {
@@ -66,8 +66,8 @@ function Speedo({ h }: { h: HudState }) {
         <text x="13" y="4" className="gx-mode">
           {h.transmission === "auto" ? "A" : "M"}
         </text>
-        {FORWARD_GEARS.map((g, i) => (
-          <text key={g} x={(i - 1) * 12} y="26" className={h.gear === g ? "gx-gearpip on" : "gx-gearpip"}>
+        {GEARS.map((g, i) => (
+          <text key={g} x={(i - 2) * 11} y="26" className={h.gear === g ? (g === "R" ? "gx-gearpip on rev" : "gx-gearpip on") : "gx-gearpip"}>
             {g}
           </text>
         ))}
